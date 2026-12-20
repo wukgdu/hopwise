@@ -6,6 +6,7 @@ import Catalog from '../panels/catalog/Catalog.tsx';
 import TimelineBar from '../panels/timeline/TimelineBar.tsx';
 import LegendDialog from '../panels/LegendDialog.tsx';
 import AboutDialog from '../panels/AboutDialog.tsx';
+import OnboardingDialog from '../panels/OnboardingDialog.tsx';
 import {
   initApp, scenario, chapterId, catalog, parseRoute, selectScenarioById, toggleLang, toggleTheme, theme,
   sidebarCollapsed, setSidebarCollapsed, togglePlay, nextEvent, prevEvent, nextStep, prevStep, setTime,
@@ -107,6 +108,7 @@ export default function App() {
           </Show>
         </div>
         <LegendDialog />
+        <OnboardingDialog />
         <button class="icon-btn" onClick={() => toggleLang()} title={`${t('switchLanguage')} (L)`} aria-label={t('switchLanguage')}>
           {lang() === 'zh' ? '中文 / EN' : 'EN / 中文'}
         </button>

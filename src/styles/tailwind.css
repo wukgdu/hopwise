@@ -1003,6 +1003,118 @@ table.data-table tr.row-remove td {
   flex-direction: column;
 }
 
+.onboarding-dialog-content {
+  width: min(620px, calc(100vw - 32px));
+  max-height: min(84vh, 680px);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.onboarding-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.onboarding-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.onboarding-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--primary);
+  border-radius: 999px;
+  color: var(--primary);
+  font-size: 12px;
+  line-height: 20px;
+  flex: none;
+}
+
+.onboarding-slide-title {
+  margin: 0;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.onboarding-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.onboarding-dots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.onboarding-dot {
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-muted);
+  cursor: pointer;
+}
+
+.onboarding-dot.active {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.onboarding-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 2px;
+}
+
+.onboarding-text {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--text);
+}
+
+.onboarding-tips {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.onboarding-tips li { margin: 6px 0; }
+
+.onboarding-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.onboarding-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .about-head {
   display: flex;
   align-items: center;
