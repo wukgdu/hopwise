@@ -315,7 +315,8 @@ export function handleTcpFrame(sim: Sim, nodeId: string, ifaceId: string, packet
       session.clientAcked = newAck;
     }
     updateTcpTables(sim, session, L(`收到 ${meta.dataLen} 字节数据`, `Received ${meta.dataLen} bytes`));
-    sendTcpSegment(sim, session, !atClient, { flags: { ack: true }, ack: newAck });
+    // The receiver of the data segment sends the ACK back: server (atClient=false) or client (atClient=true).
+    sendTcpSegment(sim, session, atClient, { flags: { ack: true }, ack: newAck });
     return;
   }
   if (flags.ack && !flags.fin && meta && meta.dataLen === 0) {

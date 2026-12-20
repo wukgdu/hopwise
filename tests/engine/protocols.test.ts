@@ -572,6 +572,22 @@ describe('TCP', () => {
     expect(tl.events.some((e) => e.kind === 'app.recv' && e.data.action === 'tcp.data')).toBe(true);
   });
 
+  it('TCP data receiver sends the ACK and a received ACK cancels pending RTO retransmissions', async () => {
+    const { tl } = await tlOf('l4.tcp', 'tcp.retransmit');
+    const serverAck = tl.events.find((e) => e.kind === 'net.tx' && e.node === 'PC-B' && e.data?.packet
+      && Number(findField(e.data.packet, 'tcp.ack')?.field.value) === 1
+      && Number(findField(e.data.packet, 'tcp.ackNum')?.field.value) === 1101
+      && findField(e.data.packet, 'ipv4.src')?.field.value === '10.0.0.2'
+      && findField(e.data.packet, 'ipv4.dst')?.field.value === '10.0.0.1');
+    expect(serverAck).toBeTruthy();
+    expect(serverAck!.t).toBe(520);
+    const clientAckRecv = tl.events.find((e) => e.kind === 'app.recv' && e.node === 'PC-A' && e.data?.action === 'tcp.recv' && e.t === 540);
+    expect(clientAckRecv).toBeTruthy();
+    // The retransmit at 500 succeeds; its ACK at 540 cancels the later 1100/2300/4700 backoff attempts.
+    const retrans = tl.events.filter((e) => e.kind === 'proto.decision' && e.data?.kind === 'tcp.retransmit');
+    expect(retrans.map((e) => e.t)).toEqual([500]);
+  });
+
   it('TCP initial congestion window follows RFC 5681 §3.1 SMSS boundaries', () => {
     expect(initialCongestionWindow(1000)).toBe(4000);
     expect(initialCongestionWindow(1095)).toBe(4380);
