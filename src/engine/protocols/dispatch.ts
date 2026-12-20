@@ -15,6 +15,12 @@ export function dispatchFrame(sim: Sim, nodeId: string, ifaceId: string, packet:
   const eth = packet.layers[0];
   if (!eth) return;
   if (node.kind === 'switch') {
+    const inner = packet.layers.find((l) => l.proto !== 'ethernet' && l.proto !== 'vlan');
+    if (inner?.proto === 'bpdu') {
+      // BPDUs terminate at the switch CPU rather than being flooded as user frames.
+      handleBpduFrame(sim, nodeId, ifaceId, packet);
+      return;
+    }
     switchForward(sim, nodeId, ifaceId, packet, (pkt, n, i) => dispatchFrame(sim, n, i, pkt));
     return;
   }

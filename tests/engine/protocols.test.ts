@@ -90,6 +90,25 @@ describe('L2 protocols', () => {
     expect(sw2p2.cells.state).toBe('Forwarding');
   });
 
+  it('STP: blocks data frames on Discarding/Blocking ports and floods only via forwarding ports', async () => {
+    const base = (await loadScenario('l2.stp', 'stp.root-election'))!;
+    const sc: any = structuredClone(base);
+    sc.id = 'stp.blocking-test';
+    sc.faults = [];
+    sc.script = [
+      { at: 'start', action: 'stp.converge', args: {} },
+      { at: 100, action: 'ethernet.broadcast', args: { from: 'H1' } },
+    ];
+    sc.steps = [];
+    const tl = runScenario(sc);
+    const final = stateAt(tl, tl.duration);
+    expect(final.nodes.SW3.tables['stp.port']!.rows.find((r) => r.id === 'stp.port:SW3:p2')!.cells.state).toBe('Discarding');
+    const blockedTx = tl.events.filter((e) => e.kind === 'net.tx' && e.node === 'SW3' && e.iface === 'p2' && e.t >= 100);
+    expect(blockedTx.length).toBe(0);
+    expect(tl.events.some((e) => e.kind === 'net.drop' && e.node === 'SW3' && e.data.reason === 'stp-port-not-forwarding')).toBe(true);
+    expect(tl.events.some((e) => e.kind === 'app.recv' && e.data.action === 'stp.bpdu')).toBe(true);
+  });
+
   it('LACP: negotiates two member links, reports active/passive, removes member', async () => {
     const { tl } = await tlOf('l2.lacp', 'lacp.negotiate');
     expect(tl.events.some((e) => e.kind === 'proto.state' && e.node === 'SW1' && e.data.to === 'Forwarding')).toBe(true);

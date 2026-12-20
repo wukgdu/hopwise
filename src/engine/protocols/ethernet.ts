@@ -79,6 +79,14 @@ export function switchForward(
   const vid = vidField ? Number(vidField.field.value) : undefined;
   const inIface = sim.iface(switchId, inIfaceId);
   const inName = inIface?.id ?? inIfaceId;
+  const inStpState = stpPortState(sim, switchId, inName);
+  if (inStpState && inStpState !== 'Forwarding') {
+    sim.emit('net.drop', {
+      node: switchId, iface: inName, packet: packet.id,
+      data: { packetId: packet.id, reason: 'stp-port-not-forwarding', portState: inStpState },
+    });
+    return;
+  }
   if (srcMac) learnMac(sim, switchId, srcMac, inName, vid ?? inIface?.vlan?.access ?? 1);
   const isBroadcast = dstMac.toLowerCase() === 'ff:ff:ff:ff:ff:ff';
   const isMulticast = /^[0-9a-f]{2}/i.test(dstMac) && (parseInt(dstMac.slice(0, 2), 16) & 1) === 1;
@@ -105,6 +113,14 @@ export function switchForward(
     const out = matched.cells.port;
     if (out === inName) {
       ethFail('filtered-same-port');
+      return;
+    }
+    const outState = stpPortState(sim, switchId, out);
+    if (outState && outState !== 'Forwarding') {
+      sim.emit('net.drop', {
+        node: switchId, iface: out, link: portLink(sim, switchId, out).link?.id, packet: packet.id,
+        data: { packetId: packet.id, reason: 'stp-port-not-forwarding', portState: outState },
+      });
       return;
     }
     const pl = portLink(sim, switchId, out);
@@ -140,14 +156,21 @@ function portLink(sim: Sim, nodeId: string, port: string) {
   return { link: found.link, if: sim.iface(nodeId, side.iface) };
 }
 
+function stpPortState(sim: Sim, switchId: string, port: string): string | undefined {
+  const table = sim.state.nodes[switchId]?.tables['stp.port'];
+  if (!table) return undefined;
+  return table.rows.find((r) => r.id === `stp.port:${switchId}:${port}`)?.cells.state;
+}
+
 function outPorts(sim: Sim, switchId: string, inPort: string, vid: number | undefined, inIface: ReturnType<Sim['iface']>): string[] {
-  const node = sim.node(switchId);
   const ports: string[] = [];
   for (const link of sim.linksOf(switchId)) {
     if (!link.up) continue;
     const side = link.a.node === switchId ? link.a : link.b;
     const iface = sim.iface(switchId, side.iface);
     if (!iface || !iface.up || iface.id === inPort) continue;
+    const stpState = stpPortState(sim, switchId, iface.id);
+    if (stpState && stpState !== 'Forwarding') continue;
     const v = iface.vlan;
     if (v?.mode === 'access') {
       if (vid !== undefined && v.access !== undefined && vid !== v.access) continue;
@@ -157,7 +180,7 @@ function outPorts(sim: Sim, switchId: string, inPort: string, vid: number | unde
     }
     ports.push(iface.id);
   }
-  void node; void inIface;
+  void inIface;
   return ports;
 }
 
