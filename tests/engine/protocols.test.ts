@@ -416,6 +416,38 @@ describe('Routing protocols', () => {
     expect(conv.tl.events.some((e) => e.kind === 'net.link' && e.data.up === false)).toBe(true);
   });
 
+  it('OSPF SPF uses the outgoing interface cost in each direction', async () => {
+    const sc: any = {
+      id: 'ospf.directional-cost-test', chapter: 'rt.ospf',
+      title: { zh: 'OSPF 方向开销', en: 'OSPF directional cost' }, summary: { zh: '测试', en: 'Test' }, difficulty: 'standard',
+      topology: {
+        nodes: [
+          { id: 'R1', kind: 'router', label: 'R1', x: 100, y: 100, routerId: '1.1.1.1', ifaces: [
+            { id: 'eth0', name: 'eth0', mac: '00:01:00:00:00:01', ip: '10.0.0.1', mask: '255.255.255.0', mtu: 1500, cost: 10 },
+            { id: 'eth1', name: 'eth1', mac: '00:01:00:00:00:02', ip: '10.0.1.1', mask: '255.255.255.0', mtu: 1500, cost: 10 },
+          ], init: { routes: [
+            { prefix: '10.0.0.0/24', nextHop: 'connected', iface: 'eth0', metric: 0, source: 'connected' },
+            { prefix: '10.0.1.0/24', nextHop: 'connected', iface: 'eth1', metric: 0, source: 'connected' },
+          ] } },
+          { id: 'R2', kind: 'router', label: 'R2', x: 300, y: 100, routerId: '2.2.2.2', ifaces: [
+            { id: 'eth0', name: 'eth0', mac: '00:02:00:00:00:01', ip: '10.0.0.2', mask: '255.255.255.0', mtu: 1500, cost: 100 },
+            { id: 'eth1', name: 'eth1', mac: '00:02:00:00:00:02', ip: '10.0.2.1', mask: '255.255.255.0', mtu: 1500, cost: 10 },
+          ], init: { routes: [
+            { prefix: '10.0.0.0/24', nextHop: 'connected', iface: 'eth0', metric: 0, source: 'connected' },
+            { prefix: '10.0.2.0/24', nextHop: 'connected', iface: 'eth1', metric: 0, source: 'connected' },
+          ] } },
+        ],
+        links: [{ id: 'L12', a: { node: 'R1', iface: 'eth0' }, b: { node: 'R2', iface: 'eth0' }, delayMs: 10, cost: 5 }],
+      },
+      params: [], faults: [], script: [{ at: 'start', action: 'ospf.spf', args: {} }], steps: [], rfcRefs: ['RFC 2328 §16.1'],
+    };
+    const tl = runScenario(sc);
+    const final = stateAt(tl, tl.duration);
+    // R2's outgoing interface toward R1 has cost 100; R1's outbound cost is 10.
+    expect(final.nodes.R2.tables.route!.rows.find((r) => r.cells.prefix === '10.0.1.0/24')!.cells.metric).toBe('100');
+    expect(final.nodes.R1.tables.route!.rows.find((r) => r.cells.prefix === '10.0.2.0/24')!.cells.metric).toBe('10');
+  });
+
   it('OSPFv3: IPv6 Next Header 89, version 3, 16-byte header, neighbor reaches Full and LSA types installed', async () => {
     const { tl } = await tlOf('rt.ospfv3', 'ospf.v3-neighbor');
     const hello = tl.events.find((e) => e.data?.packet && findField(e.data.packet, 'ospfv3.type')?.field.value === 1)!.data.packet;

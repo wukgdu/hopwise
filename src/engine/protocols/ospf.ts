@@ -348,8 +348,8 @@ export function electDr(sim: Sim, routers: string[], force = false): { dr: strin
   return { dr, bdr };
 }
 
-function routerLinks(sim: Sim): Array<{ a: string; b: string; cost: number; aIface: string; bIface: string; peerAIp: string; peerBIp: string }> {
-  const out: any[] = [];
+function routerLinks(sim: Sim): Array<{ a: string; b: string; costAB: number; costBA: number; aIface: string; bIface: string; peerAIp: string; peerBIp: string }> {
+  const out: Array<{ a: string; b: string; costAB: number; costBA: number; aIface: string; bIface: string; peerAIp: string; peerBIp: string }> = [];
   for (const link of Object.values(sim.state.links)) {
     if (!link.up) continue;
     const na = sim.state.nodes[link.a.node];
@@ -357,14 +357,16 @@ function routerLinks(sim: Sim): Array<{ a: string; b: string; cost: number; aIfa
     if (na?.kind !== 'router' || nb?.kind !== 'router') continue;
     const ia = sim.iface(na.id, link.a.iface);
     const ib = sim.iface(nb.id, link.b.iface);
-    const costAB = ia?.cost ?? link.cost ?? Number(sim.param('ospf.defaultCost', 10));
+    // RFC 2328 §16.1: path cost uses the cost of the outgoing interface at each hop.
+    const fallback = link.cost ?? Number(sim.param('ospf.defaultCost', 10));
     out.push({
       a: na.id, b: nb.id,
       aIface: ia?.id ?? link.a.iface,
       bIface: ib?.id ?? link.b.iface,
       peerAIp: ib?.ip ?? routerIdOf(sim, nb.id),
       peerBIp: ia?.ip ?? routerIdOf(sim, na.id),
-      cost: costAB,
+      costAB: ia?.cost ?? fallback,
+      costBA: ib?.cost ?? fallback,
     });
   }
   return out;
@@ -402,8 +404,8 @@ export function runOspfSpf(sim: Sim): void {
       const candidates: Array<{ to: string; cost: number; total: number }> = [];
       for (const l of links) {
         let v: string | undefined; let cost = 0; let nextFrom = '';
-        if (l.a === u) { v = l.b; cost = l.cost; nextFrom = l.aIface; }
-        else if (l.b === u) { v = l.a; cost = l.cost; nextFrom = l.bIface; }
+        if (l.a === u) { v = l.b; cost = l.costAB; nextFrom = l.aIface; }
+        else if (l.b === u) { v = l.a; cost = l.costBA; nextFrom = l.bIface; }
         if (!v || visited.has(v)) continue;
         const total = best + cost;
         candidates.push({ to: v, cost, total });

@@ -150,8 +150,8 @@ function routerNodesV3(sim: Sim): string[] {
   return Object.values(sim.state.nodes).filter((n) => n.kind === 'router').map((n) => n.id);
 }
 
-function routerLinksV3(sim: Sim): Array<{ a: string; b: string; cost: number; aIface: string; bIface: string; peerAIp: string; peerBIp: string }> {
-  const out: Array<{ a: string; b: string; cost: number; aIface: string; bIface: string; peerAIp: string; peerBIp: string }> = [];
+function routerLinksV3(sim: Sim): Array<{ a: string; b: string; costAB: number; costBA: number; aIface: string; bIface: string; peerAIp: string; peerBIp: string }> {
+  const out: Array<{ a: string; b: string; costAB: number; costBA: number; aIface: string; bIface: string; peerAIp: string; peerBIp: string }> = [];
   for (const link of Object.values(sim.state.links)) {
     if (!link.up) continue;
     const na = sim.state.nodes[link.a.node];
@@ -159,14 +159,15 @@ function routerLinksV3(sim: Sim): Array<{ a: string; b: string; cost: number; aI
     if (na?.kind !== 'router' || nb?.kind !== 'router') continue;
     const ia = sim.iface(na.id, link.a.iface);
     const ib = sim.iface(nb.id, link.b.iface);
-    const costAB = ia?.cost ?? link.cost ?? Number(sim.param('ospf.defaultCost', 10));
+    const fallback = link.cost ?? Number(sim.param('ospf.defaultCost', 10));
     out.push({
       a: na.id, b: nb.id,
       aIface: ia?.id ?? link.a.iface,
       bIface: ib?.id ?? link.b.iface,
       peerAIp: ib?.ip ?? '::',
       peerBIp: ia?.ip ?? '::',
-      cost: costAB,
+      costAB: ia?.cost ?? fallback,
+      costBA: ib?.cost ?? fallback,
     });
   }
   return out;
@@ -353,8 +354,8 @@ function runOspfv3Spf(sim: Sim): void {
       for (const l of links) {
         let v: string | undefined;
         let cost = 0;
-        if (l.a === u) { v = l.b; cost = l.cost; }
-        else if (l.b === u) { v = l.a; cost = l.cost; }
+        if (l.a === u) { v = l.b; cost = l.costAB; }
+        else if (l.b === u) { v = l.a; cost = l.costBA; }
         if (!v || visited.has(v)) continue;
         const total = best + cost;
         candidates.push({ to: v, cost, total });
