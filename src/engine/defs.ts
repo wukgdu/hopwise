@@ -573,7 +573,7 @@ export const packetDefs: Record<string, ProtocolDef> = {
       f('bpdu.protocolId', '协议 ID', 'Protocol ID', 16, '802.1D 为 0x0000。', '0x0000 for 802.1D.', 'IEEE 802.1D', { fmt: 'hex' }),
       f('bpdu.version', '协议版本', 'Version', 8, '0x00 = STP (802.1D)，0x02 = RSTP (802.1w/802.1D-2004)。', '0x00 = STP, 0x02 = RSTP.', 'IEEE 802.1D', { fmt: 'hex' }),
       f('bpdu.type', 'BPDU 类型', 'BPDU Type', 8, '0x00 = Configuration BPDU，0x80 = TCN BPDU。', '0x00 = Configuration BPDU, 0x80 = TCN BPDU.', 'IEEE 802.1D', { fmt: 'hex' }),
-      f('bpdu.flags', '标志', 'Flags', 8, 'bit0 TC（拓扑变更），bit7 TCA（确认）；RSTP 另有角色/提议/学习位。', 'bit0 TC, bit7 TCA; RSTP adds role/learning/proposal bits.', 'IEEE 802.1D', { fmt: 'hex' }),
+      f('bpdu.flags', '标志', 'Flags', 8, 'STP：bit0 TC、bit7 TCA。RSTP 复用：bit0 TC、bit1 Proposal、bits2-3 端口角色（00 Unknown/01 Alternate·Backup/10 Root/11 Designated）、bit4 Learning、bit5 Forwarding、bit6 Agreement、bit7 TCA。', 'STP: bit0 TC, bit7 TCA. RSTP: bit0 TC, bit1 Proposal, bits2-3 Role (00 Unknown, 01 Alternate/Backup, 10 Root, 11 Designated), bit4 Learning, bit5 Forwarding, bit6 Agreement, bit7 TCA.', 'IEEE 802.1D', { fmt: 'hex' }),
       f('bpdu.rootId', '根桥 ID', 'Root ID', 64, '优先级(16) + 系统 ID 扩展/MAC(48)。', 'Priority (16) + system ID extension / MAC (48).', 'IEEE 802.1D', { fmt: 'hex' }),
       f('bpdu.rootPathCost', '根路径开销', 'Root Path Cost', 32, '到达根桥的累积开销。', 'Cumulative cost to the root bridge.', 'IEEE 802.1D'),
       f('bpdu.bridgeId', '桥 ID', 'Bridge ID', 64, '发送桥的优先级(16) + MAC(48)。', 'Sender bridge priority (16) + MAC (48).', 'IEEE 802.1D', { fmt: 'hex' }),

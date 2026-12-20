@@ -65,6 +65,16 @@ describe('L2 protocols', () => {
     expect(tl.events.some((e) => e.kind === 'proto.timer' && e.data.timer === 'STP Hello' && e.data.durationMs === 2000)).toBe(true);
   });
 
+  it('STP: RSTP BPDU flags set Proposal, Designated role, Learning and Forwarding bits', async () => {
+    const { tl } = await tlOf('l2.stp', 'stp.root-election');
+    const bpduPkt = tl.events.find((e) => e.data?.packet && findLayer(e.data.packet, 'bpdu'))!.data.packet;
+    const flags = Number(layerFields(findLayer(bpduPkt, 'bpdu', 0)!)['bpdu.flags']);
+    expect(flags & 0x02).toBe(0x02); // Proposal
+    expect(flags & 0x0c).toBe(0x0c); // Role = Designated (11)
+    expect(flags & 0x10).toBe(0x10); // Learning
+    expect(flags & 0x20).toBe(0x20); // Forwarding
+  });
+
   it('STP: Dijkstra from root visits each switch once (chain uses 2-hop path cost)', async () => {
     const base = (await loadScenario('l2.stp', 'stp.root-election'))!;
     const sc: any = structuredClone(base);

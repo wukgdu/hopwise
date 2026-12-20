@@ -38,7 +38,8 @@ export function buildBpduPacket(sim: Sim, fromNode: string, ifaceId: string, roo
   const maxAge = Number(sim.param('stp.maxAgeSeconds', 20));
   const fwdDelay = Number(sim.param('stp.forwardDelaySeconds', 15));
   const portId = (0x80 << 8) | portIdOf(ifaceId); // default port priority 128
-  const flags = isRstp ? 0x3c : 0x00; // RSTP: role=designated(11), learning+forwarding, proposal
+  // RSTP flags: bit0 TC, bit1 Proposal, bits2-3 Role (11=Designated), bit4 Learning, bit5 Forwarding, bit6 Agreement, bit7 TCA
+  const flags = isRstp ? 0x3e : 0x00; // Designated(0x0c) + Learning(0x10) + Forwarding(0x20) + Proposal(0x02)
   return makeEthFrame(sim, {
     dstMac: '01:80:c2:00:00:00',
     srcMac: bridge.mac,
