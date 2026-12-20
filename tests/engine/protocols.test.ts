@@ -104,6 +104,31 @@ describe('L2 protocols', () => {
     expect(sw2p2.cells.state).toBe('Forwarding');
   });
 
+  it('STP: flood loop guard terminates broadcast in a three-switch loop even without STP blocking', async () => {
+    const base = (await loadScenario('l2.stp', 'stp.root-election'))!;
+    const sc: any = structuredClone(base);
+    sc.id = 'stp.flood-loop-guard-test';
+    sc.faults = [];
+    sc.steps = [];
+    // No stp.converge: no STP port table exists, so without guard a broadcast would loop forever.
+    sc.script = [{ at: 'start', action: 'ethernet.broadcast', args: { from: 'H1' } }];
+    const tl = runScenario(sc);
+    expect(tl.events.length).toBeLessThan(200);
+    expect(tl.events.some((e) => e.kind === 'net.drop' && e.data.reason === 'flood-loop-guard')).toBe(true);
+  });
+
+  it('STP: flood loop guard also terminates unknown-unicast flooding in a loop', async () => {
+    const base = (await loadScenario('l2.stp', 'stp.root-election'))!;
+    const sc: any = structuredClone(base);
+    sc.id = 'stp.unknown-unicast-loop-guard-test';
+    sc.faults = [];
+    sc.steps = [];
+    sc.script = [{ at: 'start', action: 'ethernet.unknown-unicast', args: { from: 'H1', to: 'SW1' } }];
+    const tl = runScenario(sc);
+    expect(tl.events.length).toBeLessThan(200);
+    expect(tl.events.some((e) => e.kind === 'net.drop' && e.data.reason === 'flood-loop-guard')).toBe(true);
+  });
+
   it('STP: blocks data frames on Discarding/Blocking ports and floods only via forwarding ports', async () => {
     const base = (await loadScenario('l2.stp', 'stp.root-election'))!;
     const sc: any = structuredClone(base);

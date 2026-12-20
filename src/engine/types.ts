@@ -18,6 +18,8 @@ export type ProtoId =
 export interface Packet {
   id: PacketId;
   layers: Layer[]; // outer -> inner; layers[0] is outermost
+  /** switches already traversed by this flooded copy (loop protection) */
+  floodVisited?: string[];
 }
 
 export interface Layer {

@@ -79,6 +79,15 @@ export function switchForward(
   const vid = vidField ? Number(vidField.field.value) : undefined;
   const inIface = sim.iface(switchId, inIfaceId);
   const inName = inIface?.id ?? inIfaceId;
+  const visitedSwitches = packet.floodVisited ?? [];
+  if (visitedSwitches.includes(switchId) || visitedSwitches.length >= 32) {
+    sim.emit('net.drop', {
+      node: switchId, iface: inName, packet: packet.id,
+      data: { packetId: packet.id, reason: 'flood-loop-guard', visited: [...visitedSwitches, switchId] },
+    });
+    return;
+  }
+  const nextVisited = [...visitedSwitches, switchId];
   const inStpState = stpPortState(sim, switchId, inName);
   if (inStpState && inStpState !== 'Forwarding') {
     sim.emit('net.drop', {
@@ -100,6 +109,7 @@ export function switchForward(
     });
     for (const port of ports) {
       const copy = clonePacket(packet, `${packet.id}-${port}`);
+      copy.floodVisited = nextVisited;
       const pl = portLink(sim, switchId, port);
       if (!pl.link || !pl.if) continue;
       sim.transmit({
@@ -126,6 +136,7 @@ export function switchForward(
     const pl = portLink(sim, switchId, out);
     if (!pl.link || !pl.if) { ethFail('no-such-port'); return; }
     const copy = clonePacket(packet, `${packet.id}-${out}`);
+    copy.floodVisited = nextVisited;
     sim.transmit({
       packet: copy, fromNode: switchId, iface: pl.if.id, linkId: pl.link.id,
       onArrive: (s, node, iface) => deliver(copy, node, iface),
@@ -140,6 +151,7 @@ export function switchForward(
   });
   for (const port of ports) {
     const copy = clonePacket(packet, `${packet.id}-${port}`);
+    copy.floodVisited = nextVisited;
     const pl = portLink(sim, switchId, port);
     if (!pl.link || !pl.if) continue;
     sim.transmit({
