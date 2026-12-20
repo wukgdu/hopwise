@@ -285,67 +285,122 @@ function establishAdjacency(sim: Sim, adj: Adjacency): void {
   }
 }
 
-export function electDr(sim: Sim, routers: string[], force = false): { dr: string; bdr: string } {
-  // routers: router node ids on the broadcast segment
-  const candidates = routers.map((id) => {
-    const iface = sim.iface(id);
-    const priority = iface?.ospf?.priority ?? Number(sim.param('ospf.priority', 1));
-    const rid = routerIdOf(sim, id);
-    return { id, priority, rid };
-  });
-  const eligible = candidates.filter((c) => c.priority > 0);
-  const sorted = [...eligible].sort((a, b) => (b.priority - a.priority) || (ipToInt(b.rid) - ipToInt(a.rid)));
-  // non-preemptive: preserve existing DR/BDR unless forced or no longer eligible/up
-  let existingDr = '';
-  if (!force) {
-    for (const r of candidates) {
-      const rows = sim.state.nodes[r.id]?.tables['ospf.neighbor']?.rows ?? [];
-      const drRow = rows.find((x) => x.cells.dr && x.cells.dr !== '0.0.0.0');
-      if (drRow) { existingDr = drRow.cells.dr; break; }
-    }
-  }
-  const byRid = new Map(candidates.map((c) => [c.rid, c]));
-  let dr: string;
-  let bdr: string;
-  if (existingDr && byRid.has(existingDr) && (byRid.get(existingDr)!.priority > 0) && !force) {
-    dr = existingDr;
-    const rest = sorted.filter((c) => c.rid !== existingDr);
-    bdr = rest[0]?.rid ?? '0.0.0.0';
-  } else {
-    dr = sorted[0]?.rid ?? '0.0.0.0';
-    bdr = sorted[1]?.rid ?? '0.0.0.0';
-  }
-  const eliminated = sorted.filter((c) => c.rid !== dr).map((c, idx) => ({
-    id: c.rid,
-    reason: L(`${c.priority < (sorted[0]?.priority ?? 0) ? '优先级较低' : '优先级相同但 Router ID 较小'}${idx === 0 && c.rid === bdr ? '，成为 BDR' : ''}`,
-      `${c.priority < (sorted[0]?.priority ?? 0) ? 'lower priority' : 'same priority, smaller Router ID'}${idx === 0 && c.rid === bdr ? '; becomes BDR' : ''}`),
-  }));
-  sim.emit('proto.decision', {
-    node: routers[0],
-    data: {
-      kind: 'ospf.dr-election',
-      candidates: sorted.map((c) => ({ router: c.id, routerId: c.rid, priority: c.priority })),
-      winner: dr,
-      bdr,
-      eliminated,
-      nonPreemptive: !force,
-      note: L(`DR/BDR 选举：优先级 ${sorted[0]?.priority ?? 0} 最高者 ${dr} 为 DR；相同则 Router ID 最大者胜；${force ? '重新选举' : '非抢占（已存在 DR 时保持不变）'}`, `DR/BDR election: highest priority ${sorted[0]?.priority ?? 0} → DR ${dr}; ties broken by highest Router ID; ${force ? 're-election' : 'non-preemptive'}`),
-      rfc: 'RFC 2328 §9.4',
-    },
-  });
-  // update neighbor rows dr/bdr on every router in the segment
+function drSegments(sim: Sim, routers: string[]): Array<{ routers: string[]; ifaces: Map<string, string> }> {
+  const routerSet = new Set(routers);
+  const segments = new Map<string, Map<string, string>>();
+  const addToSegment = (key: string, routerId: string, ifaceId: string) => {
+    let seg = segments.get(key);
+    if (!seg) { seg = new Map(); segments.set(key, seg); }
+    if (!seg.has(routerId)) seg.set(routerId, ifaceId);
+  };
   for (const r of routers) {
-    const table = sim.table(r, 'ospf.neighbor');
-    const updated: Row[] = [];
-    for (const row of table.rows) {
-      const cells = { ...row.cells, dr, bdr };
-      updated.push({ ...row, cells });
+    const node = sim.node(r);
+    let linked = false;
+    for (const link of sim.linksOf(r)) {
+      if (!link.up) continue;
+      const peer = sim.peerOf(link, r);
+      if (!routerSet.has(peer.node)) continue;
+      const side = link.a.node === r ? link.a : link.b;
+      const peerSide = link.a.node === r ? link.b : link.a;
+      const iface = sim.iface(r, side.iface);
+      const peerIface = sim.iface(peer.node, peerSide.iface);
+      if (!iface) continue;
+      let key: string;
+      if (iface.ip && iface.mask && peerIface?.ip && peerIface.mask) {
+        const myPrefix = `${netAddr(iface.ip, iface.mask)}/${maskToPrefix(iface.mask)}`;
+        const peerPrefix = `${netAddr(peerIface.ip, peerIface.mask)}/${maskToPrefix(peerIface.mask)}`;
+        key = myPrefix === peerPrefix ? `net:${myPrefix}` : `link:${link.id}`;
+      } else {
+        key = `link:${link.id}`;
+      }
+      addToSegment(key, r, iface.id);
+      linked = true;
     }
-    for (const row of updated) {
-      sim.updateTableRow(r, 'ospf.neighbor', row, L(`更新 DR/BDR：DR=${dr} BDR=${bdr}`, `Update DR/BDR: DR=${dr} BDR=${bdr}`), 'RFC 2328 §9.4');
+    if (!linked) {
+      const iface = node.ifaces.find((i) => i.ospf) ?? node.ifaces[0];
+      if (!iface) continue;
+      const key = iface.ip && iface.mask
+        ? `net:${netAddr(iface.ip, iface.mask)}/${maskToPrefix(iface.mask)}`
+        : `solo:${r}`;
+      addToSegment(key, r, iface.id);
     }
   }
-  return { dr, bdr };
+  return [...segments.values()]
+    .map((ifaces) => ({ routers: [...ifaces.keys()], ifaces }))
+    .filter((seg) => seg.routers.length > 0);
+}
+
+export function electDr(sim: Sim, routers: string[], force = false): { dr: string; bdr: string } {
+  const segments = drSegments(sim, routers);
+  let firstResult = { dr: '0.0.0.0', bdr: '0.0.0.0' };
+  segments.forEach((segment, segIndex) => {
+    const segRouters = segment.routers;
+    const candidates = segRouters.map((id) => {
+      const ifaceId = segment.ifaces.get(id);
+      const iface = sim.iface(id, ifaceId);
+      const priority = iface?.ospf?.priority ?? Number(sim.param('ospf.priority', 1));
+      const rid = routerIdOf(sim, id);
+      return { id, ifaceId: ifaceId ?? iface?.id ?? '', priority, rid };
+    });
+    const eligible = candidates.filter((c) => c.priority > 0);
+    const sorted = [...eligible].sort((a, b) => (b.priority - a.priority) || (ipToInt(b.rid) - ipToInt(a.rid)));
+    // non-preemptive: preserve existing DR/BDR unless forced or no longer eligible/up
+    let existingDr = '';
+    if (!force) {
+      for (const c of candidates) {
+        const rows = sim.state.nodes[c.id]?.tables['ospf.neighbor']?.rows ?? [];
+        const drRow = rows.find((x) => x.cells.iface === c.ifaceId && x.cells.dr && x.cells.dr !== '0.0.0.0')
+          ?? rows.find((x) => x.cells.dr && x.cells.dr !== '0.0.0.0');
+        if (drRow) { existingDr = drRow.cells.dr; break; }
+      }
+    }
+    const byRid = new Map(candidates.map((c) => [c.rid, c]));
+    let dr: string;
+    let bdr: string;
+    if (existingDr && byRid.has(existingDr) && (byRid.get(existingDr)!.priority > 0) && !force) {
+      dr = existingDr;
+      const rest = sorted.filter((c) => c.rid !== existingDr);
+      bdr = rest[0]?.rid ?? '0.0.0.0';
+    } else {
+      dr = sorted[0]?.rid ?? '0.0.0.0';
+      bdr = sorted[1]?.rid ?? '0.0.0.0';
+    }
+    const eliminated = sorted.filter((c) => c.rid !== dr).map((c, idx) => ({
+      id: c.rid,
+      reason: L(`${c.priority < (sorted[0]?.priority ?? 0) ? '优先级较低' : '优先级相同但 Router ID 较小'}${idx === 0 && c.rid === bdr ? '，成为 BDR' : ''}`,
+        `${c.priority < (sorted[0]?.priority ?? 0) ? 'lower priority' : 'same priority, smaller Router ID'}${idx === 0 && c.rid === bdr ? '; becomes BDR' : ''}`),
+    }));
+    const segmentKey = candidates.map((c) => c.ifaceId).join(',');
+    sim.emit('proto.decision', {
+      node: segRouters[0],
+      data: {
+        kind: 'ospf.dr-election',
+        candidates: sorted.map((c) => ({ router: c.id, routerId: c.rid, priority: c.priority, iface: c.ifaceId })),
+        winner: dr,
+        bdr,
+        eliminated,
+        nonPreemptive: !force,
+        segment: segmentKey,
+        note: L(
+          `网段 [${candidates.map((c) => `${c.id}:${c.ifaceId}`).join(', ')}] DR/BDR 选举：优先级 ${sorted[0]?.priority ?? 0} 最高者 ${dr} 为 DR；相同则 Router ID 最大者胜；${force ? '重新选举' : '非抢占（已存在 DR 时保持不变）'}`,
+          `Segment [${candidates.map((c) => `${c.id}:${c.ifaceId}`).join(', ')}] DR/BDR election: highest priority ${sorted[0]?.priority ?? 0} → DR ${dr}; ties broken by highest Router ID; ${force ? 're-election' : 'non-preemptive'}`,
+        ),
+        rfc: 'RFC 2328 §9.4',
+      },
+    });
+    // update neighbor rows only on this broadcast segment's interfaces
+    for (const c of candidates) {
+      const table = sim.table(c.id, 'ospf.neighbor');
+      for (const row of [...table.rows]) {
+        if (row.cells.iface && c.ifaceId && row.cells.iface !== c.ifaceId) continue;
+        if (row.cells.iface && c.ifaceId && row.cells.iface !== c.ifaceId) continue;
+        const updated: Row = { ...row, cells: { ...row.cells, dr, bdr } };
+        sim.updateTableRow(c.id, 'ospf.neighbor', updated, L(`更新 DR/BDR：DR=${dr} BDR=${bdr}`, `Update DR/BDR: DR=${dr} BDR=${bdr}`), 'RFC 2328 §9.4');
+      }
+    }
+    if (segIndex === 0) firstResult = { dr, bdr };
+  });
+  return firstResult;
 }
 
 function routerLinks(sim: Sim): Array<{ a: string; b: string; costAB: number; costBA: number; aIface: string; bIface: string; peerAIp: string; peerBIp: string }> {
@@ -571,10 +626,15 @@ export const ospfActions = {
       // trigger dead timer event (not waiting full 40s in demo timeline; emit timer start+expire)
       const ends = [link.a.node, link.b.node].filter((id) => sim.state.nodes[id]?.kind === 'router');
       for (const r of ends) {
+        const peerId = r === link.a.node ? link.b.node : link.a.node;
+        const peerRid = sim.state.nodes[peerId]?.kind === 'router' ? routerIdOf(sim, peerId) : undefined;
         sim.emit('proto.timer', { node: r, data: { timer: 'OSPF Dead', phase: 'expire', durationMs: Number(sim.param('ospf.deadSeconds', 40)) * 1000, reason: 'link-down' } });
         const nbrs = sim.table(r, 'ospf.neighbor').rows;
         for (const nbr of nbrs) {
-          if (nbr.cells.state === 'Full') {
+          // Only the neighbor reachable via the failed link fails; unrelated Full adjacencies stay up.
+          if (peerRid && nbr.cells.routerId !== peerRid) continue;
+          if (!peerRid && nbr.cells.iface !== (r === link.a.node ? link.a.iface : link.b.iface)) continue;
+          if (nbr.cells.state !== 'Down') {
             const updated = { ...nbr, cells: { ...nbr.cells, state: 'Down' } };
             sim.updateTableRow(r, 'ospf.neighbor', updated, L(`链路 ${linkId} 故障，邻居失效`, `Link ${linkId} failed; neighbor down`), 'RFC 2328 §10.3');
           }

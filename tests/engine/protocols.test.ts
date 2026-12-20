@@ -414,6 +414,51 @@ describe('Routing protocols', () => {
     const removed = conv.tl.events.filter((e) => e.kind === 'table.remove' && e.data.reason?.zh?.includes('SPF'));
     expect(removed.some((e) => e.node === 'R2' && e.table?.rowId === 'route:R2:10.0.3.0/24')).toBe(true);
     expect(conv.tl.events.some((e) => e.kind === 'net.link' && e.data.up === false)).toBe(true);
+    const convFinal = stateAt(conv.tl, conv.tl.duration);
+    expect(convFinal.nodes.R2.tables['ospf.neighbor']!.rows.find((r) => r.cells.routerId === '3.3.3.3')!.cells.state).toBe('Down');
+    expect(convFinal.nodes.R2.tables['ospf.neighbor']!.rows.find((r) => r.cells.routerId === '1.1.1.1')!.cells.state).toBe('Full');
+  });
+
+  it('OSPF DR election uses the segment interface priority and does not mix subnets', async () => {
+    const sc: any = {
+      id: 'ospf.dr-segment-test', chapter: 'rt.ospf',
+      title: { zh: 'DR 分网段', en: 'DR per segment' }, summary: { zh: '测试', en: 'Test' }, difficulty: 'standard',
+      topology: {
+        nodes: [
+          { id: 'R1', kind: 'router', label: 'R1', x: 0, y: 0, routerId: '1.1.1.1', ifaces: [
+            { id: 'eth0', name: 'eth0', mac: '00:01:00:00:00:01', ip: '10.0.0.1', mask: '255.255.255.0', mtu: 1500, ospf: { area: '0.0.0.0', priority: 1 } },
+            { id: 'eth1', name: 'eth1', mac: '00:01:00:00:00:02', ip: '10.0.1.1', mask: '255.255.255.0', mtu: 1500, ospf: { area: '0.0.0.0', priority: 100 } },
+          ] },
+          { id: 'R2', kind: 'router', label: 'R2', x: 100, y: 0, routerId: '2.2.2.2', ifaces: [
+            { id: 'eth0', name: 'eth0', mac: '00:02:00:00:00:01', ip: '10.0.1.2', mask: '255.255.255.0', mtu: 1500, ospf: { area: '0.0.0.0', priority: 50 } },
+          ] },
+          { id: 'R3', kind: 'router', label: 'R3', x: 200, y: 0, routerId: '3.3.3.3', ifaces: [
+            { id: 'eth0', name: 'eth0', mac: '00:03:00:00:00:01', ip: '10.0.2.1', mask: '255.255.255.0', mtu: 1500, ospf: { area: '0.0.0.0', priority: 200 } },
+          ] },
+          { id: 'R4', kind: 'router', label: 'R4', x: 300, y: 0, routerId: '4.4.4.4', ifaces: [
+            { id: 'eth0', name: 'eth0', mac: '00:04:00:00:00:01', ip: '10.0.2.2', mask: '255.255.255.0', mtu: 1500, ospf: { area: '0.0.0.0', priority: 10 } },
+          ] },
+        ],
+        links: [
+          { id: 'L12', a: { node: 'R1', iface: 'eth1' }, b: { node: 'R2', iface: 'eth0' }, delayMs: 5 },
+          { id: 'L34', a: { node: 'R3', iface: 'eth0' }, b: { node: 'R4', iface: 'eth0' }, delayMs: 5 },
+        ],
+      },
+      params: [], faults: [],
+      script: [{ at: 'start', action: 'ospf.dr', args: { routers: ['R1', 'R2', 'R3', 'R4'], force: true } }],
+      steps: [], rfcRefs: ['RFC 2328 §9.4'],
+    };
+    const tl = runScenario(sc);
+    const elections = tl.events.filter((e) => e.kind === 'proto.decision' && e.data.kind === 'ospf.dr-election');
+    expect(elections.length).toBe(2);
+    const segA = elections.find((e) => e.data.candidates.some((c: any) => c.router === 'R1'))!;
+    const segB = elections.find((e) => e.data.candidates.some((c: any) => c.router === 'R3'))!;
+    // Segments must not be mixed; R1's eth1 (priority 100) on segA beats R2 (50), R3 (200) beats R4 (10) on segB
+    expect(segA.data.candidates.map((c: any) => c.router).sort()).toEqual(['R1', 'R2']);
+    expect(segA.data.candidates.find((c: any) => c.router === 'R1').priority).toBe(100);
+    expect(segA.data.winner).toBe('1.1.1.1');
+    expect(segB.data.candidates.map((c: any) => c.router).sort()).toEqual(['R3', 'R4']);
+    expect(segB.data.winner).toBe('3.3.3.3');
   });
 
   it('OSPF SPF uses the outgoing interface cost in each direction', async () => {
