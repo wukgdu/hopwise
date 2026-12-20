@@ -171,11 +171,17 @@ export function runStpConverge(sim: Sim, opts: { failoverLink?: string } = {}): 
     const side = link.a.node === root.nodeId ? link.a : link.b; void side;
     return link.cost ?? Number(sim.param('stp.defaultCost', 19));
   };
+  const visited = new Set<string>();
   for (let iter = 0; iter < switches.length; iter++) {
     let u: string | undefined;
     let best = Infinity;
-    for (const s of switches) { const d = dist.get(s)!; if (d < best) { best = d; u = s; } }
+    for (const s of switches) {
+      if (visited.has(s)) continue;
+      const d = dist.get(s)!;
+      if (d < best) { best = d; u = s; }
+    }
     if (!u || best === Infinity) break;
+    visited.add(u);
     for (const link of sim.linksOf(u)) {
       if (!link.up) continue;
       const ports = linkSwitchPorts(sim, link.id);

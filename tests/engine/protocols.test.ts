@@ -61,6 +61,35 @@ describe('L2 protocols', () => {
     expect(tl.events.some((e) => e.kind === 'proto.timer' && e.data.timer === 'STP Hello' && e.data.durationMs === 2000)).toBe(true);
   });
 
+  it('STP: Dijkstra from root visits each switch once (chain uses 2-hop path cost)', async () => {
+    const base = (await loadScenario('l2.stp', 'stp.root-election'))!;
+    const sc: any = structuredClone(base);
+    sc.id = 'stp.chain-test';
+    sc.topology = {
+      nodes: [
+        { id: 'SW1', kind: 'switch', label: 'SW1', x: 0, y: 0, bridgePriority: 4096, ifaces: [{ id: 'p1', name: 'p1', mtu: 1500 }, { id: 'p2', name: 'p2', mtu: 1500 }] },
+        { id: 'SW2', kind: 'switch', label: 'SW2', x: 100, y: 0, bridgePriority: 32768, ifaces: [{ id: 'p1', name: 'p1', mtu: 1500 }, { id: 'p2', name: 'p2', mtu: 1500 }] },
+        { id: 'SW3', kind: 'switch', label: 'SW3', x: 200, y: 0, bridgePriority: 32768, ifaces: [{ id: 'p1', name: 'p1', mtu: 1500 }, { id: 'p2', name: 'p2', mtu: 1500 }] },
+      ],
+      links: [
+        { id: 'L12', a: { node: 'SW1', iface: 'p1' }, b: { node: 'SW2', iface: 'p1' }, delayMs: 10, cost: 19 },
+        { id: 'L23', a: { node: 'SW2', iface: 'p2' }, b: { node: 'SW3', iface: 'p1' }, delayMs: 10, cost: 19 },
+      ],
+    };
+    sc.faults = [];
+    sc.script = [{ at: 'start', action: 'stp.converge', args: {} }];
+    sc.steps = [];
+    const tl = runScenario(sc);
+    const final = stateAt(tl, tl.duration);
+    const sw3p1 = final.nodes.SW3.tables['stp.port']!.rows.find((r) => r.id === 'stp.port:SW3:p1')!;
+    expect(sw3p1.cells.role).toBe('Root');
+    expect(sw3p1.cells.cost).toBe('38');
+    expect(sw3p1.cells.state).toBe('Forwarding');
+    const sw2p2 = final.nodes.SW2.tables['stp.port']!.rows.find((r) => r.id === 'stp.port:SW2:p2')!;
+    expect(sw2p2.cells.role).toBe('Designated');
+    expect(sw2p2.cells.state).toBe('Forwarding');
+  });
+
   it('LACP: negotiates two member links, reports active/passive, removes member', async () => {
     const { tl } = await tlOf('l2.lacp', 'lacp.negotiate');
     expect(tl.events.some((e) => e.kind === 'proto.state' && e.node === 'SW1' && e.data.to === 'Forwarding')).toBe(true);
