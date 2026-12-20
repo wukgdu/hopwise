@@ -109,6 +109,16 @@ describe('L2 protocols', () => {
     expect(tl.events.some((e) => e.kind === 'app.recv' && e.data.action === 'stp.bpdu')).toBe(true);
   });
 
+  it('LACP: two passive sides do not send LACPDUs or aggregate', async () => {
+    const sc = (await loadScenario('l2.lacp', 'lacp.negotiate'))!;
+    const tl = runScenario(sc, { params: { 'lacp.mode': 'passive' } });
+    const lacpSends = tl.events.filter((e) => e.kind === 'app.send' && e.data?.action === 'lacp.send');
+    expect(lacpSends.length).toBe(0);
+    expect(tl.events.some((e) => e.kind === 'proto.state' && e.data.to === 'Forwarding' && String(e.data.machine).startsWith('lacp.port:'))).toBe(false);
+    const final = stateAt(tl, tl.duration);
+    expect(final.nodes.SW1.tables['lacp.port']!.rows.every((r) => r.cells.mode === 'passive' && r.cells.state === 'Detached')).toBe(true);
+  });
+
   it('LACP: negotiates two member links, reports active/passive, removes member', async () => {
     const { tl } = await tlOf('l2.lacp', 'lacp.negotiate');
     expect(tl.events.some((e) => e.kind === 'proto.state' && e.node === 'SW1' && e.data.to === 'Forwarding')).toBe(true);

@@ -91,6 +91,23 @@ function upsertLacpRow(sim: Sim, nodeId: string, ifaceId: string, partnerNode: s
 }
 
 function negotiateLink(sim: Sim, aNode: string, aIface: string, bNode: string, bIface: string, activeA = true, activeB = true) {
+  // IEEE 802.1AX: a passive port never initiates LACPDUs; if both ends are passive no LACPDUs are
+  // exchanged and the link cannot join an aggregate / enter collecting-distributing forwarding.
+  if (!activeA && !activeB) {
+    upsertLacpRow(sim, aNode, aIface, bNode, bIface, 'passive', 'Detached');
+    upsertLacpRow(sim, bNode, bIface, aNode, aIface, 'passive', 'Detached');
+    sim.emit('proto.decision', {
+      node: aNode,
+      data: {
+        kind: 'lacp.negotiate',
+        mode: 'passive',
+        negotiated: false,
+        note: L('两端均为被动模式：没有人主动发送 LACPDU，协商不启动，链路不会加入聚合组', 'Both ends passive: nobody sends LACPDUs, negotiation does not start and the link is not aggregated'),
+        rfc: 'IEEE 802.1AX',
+      },
+    });
+    return;
+  }
   upsertLacpRow(sim, aNode, aIface, bNode, bIface, activeA ? 'active' : 'passive', 'Negotiating');
   upsertLacpRow(sim, bNode, bIface, aNode, aIface, activeB ? 'active' : 'passive', 'Negotiating');
   sim.emit('proto.decision', {
@@ -99,20 +116,22 @@ function negotiateLink(sim: Sim, aNode: string, aIface: string, bNode: string, b
       kind: 'lacp.negotiate',
       mode: activeA ? 'active' : 'passive',
       note: L(
-        `LACP 协商：${activeA ? '主动' : '被动'}端发送 LACPDU；至少一端为主动模式才能发起协商`,
-        `LACP negotiation: ${activeA ? 'active' : 'passive'} side sends LACPDU; at least one side must be active to initiate`,
+        `LACP 协商：${activeA ? '主动' : '被动'}端/对端 ${activeB ? '主动' : '被动'}；至少一端为主动模式才能发起 LACPDU 协商`,
+        `LACP negotiation: local ${activeA ? 'active' : 'passive'} / peer ${activeB ? 'active' : 'passive'}; at least one side must be active to initiate`,
       ),
       rfc: 'IEEE 802.1AX',
     },
   });
-  emitLacpState(sim, aNode, aIface, 'Detached', 'Negotiating', '发送 LACPDU，协商聚合', 'Send LACPDU; negotiate aggregation');
-  emitLacpState(sim, bNode, bIface, 'Detached', 'Negotiating', '收到 LACPDU，协商聚合', 'LACPDU received; negotiate aggregation');
+  emitLacpState(sim, aNode, aIface, 'Detached', 'Negotiating', activeA ? '发送 LACPDU，协商聚合' : '收到 LACPDU，响应协商', activeA ? 'Send LACPDU; negotiate aggregation' : 'LACPDU received; respond and negotiate');
+  emitLacpState(sim, bNode, bIface, 'Detached', 'Negotiating', activeB ? '发送 LACPDU，协商聚合' : '收到 LACPDU，响应协商', activeB ? 'Send LACPDU; negotiate aggregation' : 'LACPDU received; respond and negotiate');
   sim.at(10, () => {
+    if (!activeA) return;
     const packetA = buildLacpPacket(sim, aNode, aIface, bNode, bIface, false, activeA);
-    sim.emit('app.send', { node: aNode, iface: aIface, packet: packetA.id, data: { action: 'lacp.send', mode: activeA ? 'active' : 'passive' } });
+    sim.emit('app.send', { node: aNode, iface: aIface, packet: packetA.id, data: { action: 'lacp.send', mode: 'active' } });
     sim.transmit({ packet: packetA, fromNode: aNode, iface: aIface, onArrive: (s, n, i) => dispatchFrame(s, n, i, packetA) });
   });
-  sim.at(20, () => {
+  sim.at(activeB ? 20 : 30, () => {
+    // Active side transmits proactively; a passive side only responds after receiving an active LACPDU.
     const packetB = buildLacpPacket(sim, bNode, bIface, aNode, aIface, false, activeB);
     sim.emit('app.send', { node: bNode, iface: bIface, packet: packetB.id, data: { action: 'lacp.send', mode: activeB ? 'active' : 'passive' } });
     sim.transmit({ packet: packetB, fromNode: bNode, iface: bIface, onArrive: (s, n, i) => dispatchFrame(s, n, i, packetB) });
@@ -149,8 +168,9 @@ export const lacpActions = {
       return a?.kind === 'switch' && b?.kind === 'switch';
     });
     if (links.length === 0) return;
-    const active = args.active !== false;
-    const activeB = args.activeBoth !== false;
+    const mode = args.mode !== undefined ? String(args.mode) : String(sim.param('lacp.mode', 'active'));
+    const active = args.active !== undefined ? args.active !== false : mode !== 'passive';
+    const activeB = args.activeBoth !== undefined ? args.activeBoth !== false : mode !== 'passive';
     let i = 0;
     for (const link of links) {
       const [a, b] = linkSides(sim, link.id);
@@ -164,8 +184,12 @@ export const lacpActions = {
     const link = sim.link(linkId);
     if (link.up !== up) sim.changeLink(linkId, up, up ? 'lacp-member-restore' : 'lacp-member-remove');
     const [a, b] = linkSides(sim, linkId);
-    upsertLacpRow(sim, a.node, a.iface, b.node, b.iface, 'active', up ? 'Forwarding' : 'Detached');
-    upsertLacpRow(sim, b.node, b.iface, a.node, a.iface, 'active', up ? 'Forwarding' : 'Detached');
+    const modeOf = (node: string, iface: string) => {
+      const row = sim.state.nodes[node]?.tables['lacp.port']?.rows.find((r) => r.id === `lacp.port:${node}:${iface}`);
+      return row?.cells.mode ?? 'active';
+    };
+    upsertLacpRow(sim, a.node, a.iface, b.node, b.iface, modeOf(a.node, a.iface), up ? 'Forwarding' : 'Detached');
+    upsertLacpRow(sim, b.node, b.iface, a.node, a.iface, modeOf(b.node, b.iface), up ? 'Forwarding' : 'Detached');
     sim.emit('explain.marker', {
       node: a.node,
       data: { text: L(`聚合成员链路 ${linkId} ${up ? '加入' : '退出'}，剩余活动成员继续负载分担`, `Aggregate member link ${linkId} ${up ? 'added' : 'removed'}; remaining members share load`) },
