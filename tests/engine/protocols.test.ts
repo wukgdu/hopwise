@@ -5,6 +5,7 @@ import { stateAt, eventsForStep } from '../../src/engine/timeline.ts';
 import { buildPacket, findField, findLayer, layerFields, packetContentBytes, serializeFields } from '../../src/engine/packet.ts';
 import { fragmentIPv4Packet } from '../../src/engine/protocols/ipv4.ts';
 import { VXLAN_OVERHEAD } from '../../src/engine/protocols/vxlan.ts';
+import { initialCongestionWindow } from '../../src/engine/protocols/tcp.ts';
 
 async function tlOf(chapter: any, id: string, opts: any = {}) {
   const s = await loadScenario(chapter, id);
@@ -393,6 +394,15 @@ describe('TCP', () => {
     expect(tl.events.some((e) => e.kind === 'proto.timer' && e.data.timer === 'TCP Retransmission' && e.data.phase === 'expire')).toBe(true);
     expect(tl.events.some((e) => e.kind === 'net.drop' && e.data.reason === 'loss')).toBe(true);
     expect(tl.events.some((e) => e.kind === 'app.recv' && e.data.action === 'tcp.data')).toBe(true);
+  });
+
+  it('TCP initial congestion window follows RFC 5681 §3.1 SMSS boundaries', () => {
+    expect(initialCongestionWindow(1000)).toBe(4000);
+    expect(initialCongestionWindow(1095)).toBe(4380);
+    expect(initialCongestionWindow(1096)).toBe(3288);
+    expect(initialCongestionWindow(1460)).toBe(4380);
+    expect(initialCongestionWindow(2190)).toBe(6570);
+    expect(initialCongestionWindow(2191)).toBe(4382);
   });
 
   it('congestion control emits IW, slow start, avoidance, fast retransmit and recovery', async () => {

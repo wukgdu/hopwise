@@ -7,6 +7,13 @@ import { payloadBytesForText } from './helpers.ts';
 
 const L = (zh: string, en: string): Localized => ({ zh, en });
 
+/** RFC 5681 §3.1 initial congestion window (IW) as a function of SMSS. */
+export function initialCongestionWindow(smss: number): number {
+  if (smss > 2190) return 2 * smss;
+  if (smss > 1095) return 3 * smss;
+  return 4 * smss;
+}
+
 export interface TcpSession {
   key: string;
   clientNode: string;
@@ -109,7 +116,7 @@ function ensureSession(sim: Sim, args: any): TcpSession {
   const clientIp = sim.ipOf(clientNode) ?? '10.0.0.1';
   const serverIp = sim.ipOf(serverNode) ?? '10.0.0.2';
   const mss = Number(sim.param('tcp.mss', 1460));
-  const initialCwnd = mss > 2190 ? Math.min(4 * mss, Math.max(2 * mss, 4380)) : (mss > 1095 ? Math.min(3 * mss, Math.max(3 * mss, 4380)) : 4 * mss);
+  const initialCwnd = initialCongestionWindow(mss);
   s = {
     key,
     clientNode, serverNode, clientIp, serverIp,
@@ -443,11 +450,11 @@ export const tcpActions = {
     const session = getSession(sim);
     if (!session) return;
     const mss = session.mss;
-    const iw = mss > 2190 ? Math.min(4 * mss, Math.max(2 * mss, 4380)) : (mss > 1095 ? Math.min(3 * mss, Math.max(3 * mss, 4380)) : 4 * mss);
+    const iw = initialCongestionWindow(mss);
     const iwSegs = Math.floor(iw / mss);
     const steps: Array<{ phase: string; cwndSegs: number; ssthreshSegs: number; zh: string; en: string; rfc: string }> = [];
     const ssthreshSegs = Number(args.ssthreshSegs ?? 8);
-    steps.push({ phase: 'initial', cwndSegs: iwSegs, ssthreshSegs, zh: `初始拥塞窗口 IW = min(4·SMSS, max(2·SMSS, 4380)) = ${iw} 字节（≈${iwSegs} MSS）`, en: `Initial window IW = min(4·SMSS, max(2·SMSS, 4380)) = ${iw} bytes (≈${iwSegs} MSS)`, rfc: 'RFC 5681 §3.1' });
+    steps.push({ phase: 'initial', cwndSegs: iwSegs, ssthreshSegs, zh: `初始拥塞窗口按 RFC 5681 §3.1：SMSS>2190→2×SMSS，1095<SMSS≤2190→3×SMSS，SMSS≤1095→4×SMSS；当前 ${iw} 字节（${iwSegs} MSS）`, en: `Initial window per RFC 5681 §3.1: SMSS>2190→2×SMSS, 1095<SMSS≤2190→3×SMSS, SMSS≤1095→4×SMSS; current ${iw} bytes (${iwSegs} MSS)`, rfc: 'RFC 5681 §3.1' });
     for (let c = iwSegs + 1; c <= ssthreshSegs; c++) {
       steps.push({ phase: 'slow-start', cwndSegs: c, ssthreshSegs, zh: `慢启动：每收到一个 ACK，cwnd += SMSS → ${c} MSS（< ssthresh=${ssthreshSegs}）`, en: `Slow start: each ACK increases cwnd by SMSS → ${c} MSS (< ssthresh=${ssthreshSegs})`, rfc: 'RFC 5681 §3.1' });
     }

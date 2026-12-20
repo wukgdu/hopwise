@@ -230,8 +230,8 @@ export const chapter: ChapterModule = {
           id: 'cc.iw', title: L('初始窗口 IW', 'Initial window IW'),
           bind: { eventKind: 'proto.decision', occurrence: 1 },
           body: {
-            zh: 'RFC 5681 §3.1：初始拥塞窗口 IW = min(4×SMSS, max(2×SMSS, 4380 字节))。对 SMSS=1460，4×1460=5840 > 4380，因此 IW=4380 字节（约 3 MSS）。',
-            en: 'RFC 5681 §3.1: initial congestion window IW = min(4×SMSS, max(2×SMSS, 4380 bytes)). For SMSS=1460, 4×1460=5840 > 4380, so IW=4380 bytes (about 3 MSS).',
+            zh: 'RFC 5681 §3.1：SMSS > 2190 字节时 IW = 2×SMSS；1095 < SMSS ≤ 2190 时 IW = 3×SMSS；SMSS ≤ 1095 时 IW = 4×SMSS。对 SMSS=1460，IW=3×1460=4380 字节（3 MSS）。',
+            en: 'RFC 5681 §3.1: IW = 2×SMSS if SMSS > 2190; IW = 3×SMSS if 1095 < SMSS ≤ 2190; IW = 4×SMSS if SMSS ≤ 1095. For SMSS=1460, IW=3×1460=4380 bytes (3 MSS).',
           },
           focus: [{ type: 'node', id: 'PC-A' }, { type: 'row', table: 'tcp.conn', id: 'tcp.conn:PC-A:40000:10.0.0.2:80' }],
           drawer: 'tables',
