@@ -1,5 +1,5 @@
 import type { Layer, Packet, ProtoId } from '../types.ts';
-import { buildPacket, findLayer, findField, layerFields, setField } from '../packet.ts';
+import { buildPacket, findLayer, findField, layerFields, setField, formatIPv6 } from '../packet.ts';
 import type { Sim } from '../sim.ts';
 
 export function ethFields(packet: Packet): Record<string, string | number> {
@@ -45,6 +45,22 @@ export function makeEthFrame(
   }
   specs.push(...opts.inner);
   return buildPacket(id, specs);
+}
+
+export function linkLocalIpv6(sim: Sim, nodeId: string, iface: { id: string; ip?: string; mac?: string } | undefined): string {
+  if (!iface) return 'fe80::1';
+  if (iface.ip?.includes(':')) return iface.ip;
+  // IPv4-only topology fallback: derive a deterministic EUI-64 link-local address from the MAC.
+  try {
+    const mac = iface.mac ?? sim.macOf(nodeId, iface.id);
+    const b = mac.split(':').map((x) => parseInt(x, 16));
+    if (b.length === 6 && b.every((x) => Number.isFinite(x))) {
+      const eui = [b[0] ^ 0x02, b[1], b[2], 0xff, 0xfe, b[3], b[4], b[5]];
+      const hex = eui.map((x) => (x & 0xff).toString(16).padStart(2, '0')).join('');
+      return formatIPv6(0xfe800000000000000000000000000000n | BigInt('0x' + hex));
+    }
+  } catch { /* fall through */ }
+  return 'fe80::1';
 }
 
 export function findUdp(packet: Packet): Layer | undefined {

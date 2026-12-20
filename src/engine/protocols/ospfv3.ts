@@ -1,5 +1,5 @@
 import type { Localized, Packet, Row } from '../types.ts';
-import { makeEthFrame } from './helpers.ts';
+import { makeEthFrame, linkLocalIpv6 } from './helpers.ts';
 import { serializeFields, checksum16, parseIPv6, layerFields, findLayer, setField, ipToInt } from '../packet.ts';
 import { stateMachines } from '../defs.ts';
 import type { Sim } from '../sim.ts';
@@ -41,10 +41,10 @@ function sendOspfv3Packet(
   const iface = sim.iface(fromNode, side.iface);
   const peer = sim.peerOf(link, fromNode);
   const peerIface = sim.iface(peer.node, peer.iface);
-  if (!iface?.ip || !peerIface) return;
-  const srcIp = iface.ip;
-  const dstIp = multicast ? 'ff02::5' : peerIface.ip;
-  if (!dstIp) return;
+  if (!iface || !peerIface) return;
+  const srcIp = linkLocalIpv6(sim, fromNode, iface);
+  const dstIp = multicast ? 'ff02::5' : linkLocalIpv6(sim, peer.node, peerIface);
+  if (!srcIp || !dstIp) return;
   const dstMac = multicast ? '33:33:00:00:00:05' : sim.macOf(peer.node, peerIface.id);
   const baseValues: Record<string, number | string> = {
     'ospfv3.version': 3,

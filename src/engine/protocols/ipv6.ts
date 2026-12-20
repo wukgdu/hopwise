@@ -5,7 +5,7 @@ import {
 } from '../packet.ts';
 import { packetDefs } from '../defs.ts';
 import type { Sim } from '../sim.ts';
-import { makeEthFrame } from './helpers.ts';
+import { makeEthFrame, linkLocalIpv6 } from './helpers.ts';
 import { dispatchFrame } from './dispatch.ts';
 import { handleOspfv3Frame } from './ospfv3.ts';
 
@@ -225,7 +225,7 @@ export function handleIpv6Frame(sim: Sim, nodeId: string, ifaceId: string, packe
   const src = String(f['ipv6.src']);
   const nextHeader = Number(f['ipv6.nextHeader']);
   const node = sim.node(nodeId);
-  const local = node.ifaces.some((i) => i.ip === dst || (i.ip?.includes(':') && i.ip.split('/')[0] === dst));
+  const local = node.ifaces.some((i) => i.ip === dst || (i.ip?.includes(':') && i.ip.split('/')[0] === dst) || linkLocalIpv6(sim, nodeId, i) === dst);
   const multicast = dst.startsWith('ff');
   let ndType = 0;
   if (nextHeader === 58) {

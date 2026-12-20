@@ -564,6 +564,24 @@ describe('Routing protocols', () => {
     expect(decision?.data.master).toBe('10.0.0.10');
   });
 
+  it('OSPFv3 falls back to derived link-local addresses on IPv4-only interfaces', async () => {
+    const base = (await loadScenario('rt.ospfv3', 'ospf.v3-neighbor'))!;
+    const sc: any = structuredClone(base);
+    sc.id = 'ospf.v3-ipv4-addr-test';
+    sc.steps = [];
+    for (const n of sc.topology.nodes) {
+      for (const i of n.ifaces) i.ip = i.id === 'eth0' ? `10.0.0.${n.id === 'R1' ? 1 : 2}` : i.ip;
+    }
+    let tl: any;
+    expect(() => { tl = runScenario(sc); }).not.toThrow();
+    const hello = tl.events.find((e: any) => e.data?.packet && findLayer(e.data.packet, 'ipv6') && findField(e.data.packet, 'ospfv3.type'));
+    expect(hello).toBeTruthy();
+    const ipv6Layer = findLayer(hello.data.packet, 'ipv6', 0)!;
+    expect(String(layerFields(ipv6Layer)['ipv6.src'])).toMatch(/^fe80:/);
+    expect(String(layerFields(ipv6Layer)['ipv6.dst'])).toBe('ff02::5');
+    expect(tl.events.some((e: any) => e.kind === 'app.recv' && e.data.action === 'ospfv3.recv')).toBe(true);
+  });
+
   it('OSPFv3 DR/BDR election: priority then Router ID, non-preemptive', async () => {
     const { tl } = await tlOf('rt.ospfv3', 'ospf.v3-dr');
     const decisions = tl.events.filter((e) => e.kind === 'proto.decision' && e.data.kind === 'ospfv3.dr-election');
