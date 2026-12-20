@@ -503,6 +503,22 @@ export function packetAt(tl: Timeline, t: number, id: string) {
   return st.packets[id];
 }
 
+/** Resolve the previous/next event relative to the currently selected event, including events sharing a timestamp. */
+export function adjacentEvent(tl: Timeline, currentId: string | undefined, t: number, dir: -1 | 1): SimEvent | undefined {
+  let idx = -1;
+  if (currentId) {
+    const i = tl.events.findIndex((e) => e.id === currentId);
+    if (i >= 0 && tl.events[i].t <= t + 1e-6) idx = i;
+  }
+  if (idx < 0) {
+    const k = eventCountAt(tl, t);
+    if (k > 0) idx = k - 1;
+  }
+  const nextIdx = idx + dir;
+  if (nextIdx < 0 || nextIdx >= tl.events.length) return undefined;
+  return tl.events[nextIdx];
+}
+
 export function eventsForStep(tl: Timeline, bind: { eventId?: string; eventKind?: string; at?: number; occurrence?: number }): SimEvent | undefined {
   if (bind.eventId) return tl.events.find((e) => e.id === bind.eventId);
   let matches = tl.events;

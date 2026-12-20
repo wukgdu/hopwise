@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import { loadScenario } from '../../src/content/catalog.ts';
+import { setScenario, setTimeline, setTime, currentEventId, nextEvent, prevEvent } from '../../src/app/store.ts';
 import { runScenario } from '../../src/engine/sim.ts';
-import { applyEvent, emptyState, eventCountAt, eventsForStep, stateAt } from '../../src/engine/timeline.ts';
+import { adjacentEvent, applyEvent, emptyState, eventCountAt, eventsForStep, stateAt } from '../../src/engine/timeline.ts';
 import type { TimelineWithInitial } from '../../src/engine/timeline.ts';
 import { longestPrefixMatch, prefixContains, makeRow, createTable, upsertRow, removeRow, normalizePrefix } from '../../src/engine/tables.ts';
 
@@ -66,6 +67,39 @@ describe('timeline folding, snapshots and seek', () => {
     expect(ps).toBeTruthy();
     expect(ps!.progress).toBeGreaterThan(0);
     expect(ps!.progress).toBeLessThanOrEqual(0.6);
+  });
+
+  it('event stepping handles multiple events at the same timestamp in both directions', async () => {
+    const s = (await loadScenario('l4.tcp', 'tcp.handshake-data'))!;
+    const tl = runScenario(s);
+    let start = -1;
+    for (let i = 0; i < tl.events.length; i++) {
+      let j = i;
+      while (j + 1 < tl.events.length && tl.events[j + 1].t === tl.events[i].t) j++;
+      if (j - i + 1 >= 3) { start = i; break; }
+      i = j;
+    }
+    expect(start).toBeGreaterThanOrEqual(0);
+    const e0 = tl.events[start], e1 = tl.events[start + 1], e2 = tl.events[start + 2];
+    expect(e0.t).toBe(e1.t);
+    expect(e1.t).toBe(e2.t);
+    expect(adjacentEvent(tl, e0.id, e0.t, 1)?.id).toBe(e1.id);
+    expect(adjacentEvent(tl, e2.id, e2.t, -1)?.id).toBe(e1.id);
+    expect(adjacentEvent(tl, tl.events[0].id, tl.events[0].t, -1)).toBeUndefined();
+    expect(adjacentEvent(tl, tl.events[tl.events.length - 1].id, tl.events[tl.events.length - 1].t, 1)).toBeUndefined();
+
+    // Store navigation (used by ←/→ and timeline buttons) must move within a same-timestamp group and back.
+    setScenario(s);
+    setTimeline(tl);
+    setTime(e1.t, e1.id);
+    prevEvent();
+    expect(currentEventId()).toBe(e0.id);
+    nextEvent();
+    expect(currentEventId()).toBe(e1.id);
+    nextEvent();
+    expect(currentEventId()).toBe(e2.id);
+    prevEvent();
+    expect(currentEventId()).toBe(e1.id);
   });
 
   it('eventsForStep resolves by eventKind/occurrence and eventId', async () => {

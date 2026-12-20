@@ -2,7 +2,7 @@ import { createMemo, createSignal, flush } from 'solid-js';
 import type { ChapterId, EventKind, FocusRef, Lang, ProtoId, Scenario, SimState, TableKind, Timeline } from '../engine/types.ts';
 import { catalog, loadChapter, loadScenario } from '../content/catalog.ts';
 import { runScenario } from '../engine/sim.ts';
-import { eventCountAt, eventsForStep, stateAt } from '../engine/timeline.ts';
+import { adjacentEvent, eventCountAt, eventsForStep, stateAt } from '../engine/timeline.ts';
 import { lang, setLang, toggleLang } from '../i18n/lang.ts';
 
 export type Highlight =
@@ -180,26 +180,21 @@ export function prevStep(): void { goToStep(stepIndex() - 1); }
 export function nextEvent(): void {
   const tl = timeline();
   if (!tl) return;
-  const k = eventCountAt(tl, time());
-  // step to next event strictly after current event count
-  const idx = Math.min(tl.events.length - 1, k);
-  if (tl.events[idx]) {
-    setPlaying(false);
-    setTime(tl.events[idx].t, tl.events[idx].id);
-    flush();
-  }
+  const ev = adjacentEvent(tl, currentEventId(), time(), 1);
+  if (!ev) return;
+  setPlaying(false);
+  setTime(ev.t, ev.id);
+  flush();
 }
 
 export function prevEvent(): void {
   const tl = timeline();
   if (!tl) return;
-  const k = eventCountAt(tl, time());
-  const idx = Math.max(0, k - 2);
-  if (tl.events[idx]) {
-    setPlaying(false);
-    setTime(tl.events[idx].t, tl.events[idx].id);
-    flush();
-  }
+  const ev = adjacentEvent(tl, currentEventId(), time(), -1);
+  if (!ev) return;
+  setPlaying(false);
+  setTime(ev.t, ev.id);
+  flush();
 }
 
 let rafHandle: number | undefined;
