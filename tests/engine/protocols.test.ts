@@ -228,6 +228,26 @@ describe('ARP / IPv4 / ICMP / IPv6 / DHCP / UDP', () => {
   });
 });
 
+describe('scenario robustness under parameter/fault variants', () => {
+  it('keeps all step binds resolvable when proxy ARP is disabled or TTL=1 expires before fragmentation', async () => {
+    const arp = (await loadScenario('l3.arp', 'arp.gratuitous-proxy'))!;
+    const arpOff = runScenario(arp, { params: { 'arp.proxy': false } });
+    expect(arpOff.events.some((e) => e.kind === 'proto.decision' && e.data.kind === 'arp.proxy' && e.data.proxied === false)).toBe(true);
+    for (const step of arp.steps) expect(eventsForStep(arpOff, step.bind), step.id).toBeTruthy();
+
+    const frag = (await loadScenario('l3.ipv4', 'ipv4.fragment'))!;
+    const ttl1 = runScenario(frag, { params: { 'ipv4.ttl': 1 } });
+    expect(ttl1.events.some((e) => e.kind === 'proto.decision' && e.data.kind === 'ipv4.ttl-expired')).toBe(true);
+    for (const step of frag.steps) expect(eventsForStep(ttl1, step.bind), step.id).toBeTruthy();
+
+    const mtu400 = runScenario(frag, { faultOverrides: { 'fault.mtu400': true } });
+    const fragDecisions = mtu400.events.filter((e) => e.kind === 'proto.decision' && e.data.kind === 'ipv4.fragment');
+    expect(fragDecisions[0].data.payloadBytes).toBe(376);
+    expect(fragDecisions[0].data.mtu).toBe(400);
+    for (const step of frag.steps) expect(eventsForStep(mtu400, step.bind), step.id).toBeTruthy();
+  });
+});
+
 describe('TCP', () => {
   it('three-way handshake sequence/ack numbers, FSM states and data ACKs', async () => {
     const { tl } = await tlOf('l4.tcp', 'tcp.handshake-data');

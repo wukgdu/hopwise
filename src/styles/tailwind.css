@@ -1384,3 +1384,9 @@ table.data-table tr.row-remove td {
   white-space: nowrap;
   border: 0;
 }
+
+.param-value {
+  font-family: var(--font-mono);
+  color: var(--text);
+  font-weight: 600;
+}

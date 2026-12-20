@@ -184,7 +184,7 @@ export const chapter: ChapterModule = {
       id: 'ipv4.fragment',
       chapter: 'l3.ipv4',
       title: L('IPv4 分片', 'IPv4 fragmentation'),
-      summary: L('大 UDP 报文在 MTU 600 的出口链路上按 8 字节倍数分片：设置 MF 与片偏移。', 'A large UDP datagram is fragmented on a 600-byte-MTU egress link in multiples of 8 bytes: MF and fragment offset.'),
+      summary: L('大 UDP 报文在出口链路上按实际 MTU 与 8 字节倍数分片：设置 MF 与片偏移。', 'A large UDP datagram is fragmented on the egress link in multiples of 8 bytes according to its actual MTU: MF and fragment offset.'),
       difficulty: 'deep',
       topology: {
         nodes: [
@@ -212,8 +212,8 @@ export const chapter: ChapterModule = {
           id: 'frag.in', title: L('大报文进入路由器', 'Large packet enters router'),
           bind: { eventKind: 'net.rx', occurrence: 1 },
           body: {
-            zh: 'PC-A 发出 UDP 载荷，使 IPv4 总长度超过出口 MTU 600。入接口 L1 MTU 1500 可正常接收；R1 转发前要比较出接口 MTU。',
-            en: 'PC-A sends a UDP payload making the IPv4 total length exceed the egress MTU 600. Ingress L1 (MTU 1500) accepts it; R1 must compare egress MTU before forwarding.',
+            zh: 'PC-A 发出 UDP 载荷，使 IPv4 总长度超过出口 MTU（当前 [[mtu:L2]]）。入接口 L1 MTU 1500 可正常接收；R1 转发前要比较出接口 MTU。',
+            en: 'PC-A sends a UDP payload making the IPv4 total length exceed the egress MTU (currently [[mtu:L2]]). Ingress L1 (MTU 1500) accepts it; R1 must compare egress MTU before forwarding.',
           },
           focus: [{ type: 'node', id: 'R1' }, { type: 'link', id: 'L2' }, { type: 'field', id: 'ipv4.totalLen' }],
           drawer: 'inspector',
@@ -222,8 +222,8 @@ export const chapter: ChapterModule = {
           id: 'frag.split', title: L('按 8 字节倍数切分', 'Split in multiples of 8 bytes'),
           bind: { eventKind: 'proto.decision', occurrence: 1 },
           body: {
-            zh: 'MTU 600、首部 20 字节，最大分片载荷 = floor((600-20)/8)×8 = 576 字节。第一个分片 [[field:ipv4.fragOffset]]=0 且 [[field:ipv4.flags]] MF=1；后续分片携带偏移（单位 8 字节）并清除 MF。DF=1 时禁止分片，会丢弃并回 ICMP 需分片错误。',
-            en: 'With MTU 600 and 20-byte header, max fragment payload = floor((600-20)/8)×8 = 576 bytes. The first fragment has [[field:ipv4.fragOffset|fragment offset]]=0 and [[field:ipv4.flags|flags]] MF=1; later fragments carry offsets in 8-byte units and clear MF. With DF=1 fragmentation is forbidden: drop and send ICMP Fragmentation Needed.',
+            zh: '当前出口 MTU=[[mtu:L2]]、首部 20 字节，最大分片载荷 = floor((MTU-20)/8)×8 = [[fragmax:L2]] 字节。第一个分片 [[field:ipv4.fragOffset]]=0 且 [[field:ipv4.flags]] MF=1；后续分片携带偏移（单位 8 字节）并清除 MF。DF=1 时禁止分片，会丢弃并回 ICMP 需分片错误。当前初始 TTL=[[param:ipv4.ttl]]；若 TTL 不足（首跳减为 0），报文会在路由器先因超时被丢弃，不进入分片。',
+            en: 'With current egress MTU=[[mtu:L2]] and a 20-byte header, max fragment payload = floor((MTU-20)/8)×8 = [[fragmax:L2]] bytes. The first fragment has [[field:ipv4.fragOffset|fragment offset]]=0 and [[field:ipv4.flags|flags]] MF=1; later fragments carry offsets in 8-byte units and clear MF. With DF=1 fragmentation is forbidden: drop and send ICMP Fragmentation Needed. Current initial TTL=[[param:ipv4.ttl]]; if TTL is too low (decrements to 0 on the first hop), the router drops it for Time Exceeded before fragmentation.',
           },
           focus: [{ type: 'field', id: 'ipv4.flags' }, { type: 'field', id: 'ipv4.fragOffset' }, { type: 'field', id: 'ipv4.checksum' }],
           drawer: 'inspector',

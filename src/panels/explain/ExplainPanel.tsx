@@ -4,7 +4,7 @@ import {
   scenario, activeStep, stepIndex, nextStep, prevStep, highlight, setHighlight, clearHighlight,
   setDrawerTab, setDrawerCollapsed, setSelectedPacket, setSelectedNode, setSelectedTableKind,
   setSelectedMachine, simState, currentEvent, selectedPacket, selectedNode, drawerTab, timeline,
-  userSelectNode, userSelectTable,
+  userSelectNode, userSelectTable, paramValues, faultValues,
 } from '../../app/store.ts';
 import { lang, pick, t } from '../../i18n/lang.ts';
 import { glossaryMap } from '../../i18n/glossary.ts';
@@ -12,7 +12,30 @@ import { packetDefs, protocolDefs } from '../../engine/defs.ts';
 import { protoMeta, tableKindLabels } from '../../i18n/labels.ts';
 import type { FocusRef, Localized, ProtoId, TableKind } from '../../engine/types.ts';
 
-const MARKUP_RE = /\[\[(term|field|row|state|node|link|packet):([^\]|]+)(?:\|([^\]]+))?\]\]/g;
+const MARKUP_RE = /\[\[(term|field|row|state|node|link|packet|param|mtu|fragmax):([^\]|]+)(?:\|([^\]]+))?\]\]/g;
+
+function effectiveParamValue(id: string): number | string | boolean | undefined {
+  const sc = scenario();
+  let value: number | string | boolean | undefined = paramValues()[id] ?? sc?.params.find((p) => p.id === id)?.default;
+  for (const f of sc?.faults ?? []) {
+    if (faultValues()[f.id] && f.kind === 'param' && f.target === id) value = f.value ?? true;
+  }
+  return value;
+}
+
+function effectiveLinkMtu(id: string): number {
+  const sc = scenario();
+  let mtu = sc?.topology.links.find((l) => l.id === id)?.mtu ?? 1500;
+  for (const f of sc?.faults ?? []) {
+    if (faultValues()[f.id] && f.kind === 'mtu' && f.target === id) mtu = Number(f.value ?? mtu);
+  }
+  return mtu;
+}
+
+function formatParamValue(v: number | string | boolean | undefined, l: 'zh' | 'en'): string {
+  if (typeof v === 'boolean') return l === 'zh' ? (v ? '开' : '关') : (v ? 'on' : 'off');
+  return v === undefined ? '?' : String(v);
+}
 
 function fieldDisplayName(id: string, l: 'zh' | 'en'): string {
   for (const def of Object.values(packetDefs)) {
@@ -173,6 +196,18 @@ function renderMarkup(text: string, l: 'zh' | 'en') {
     const ref = m[2].trim();
     const label = m[3]?.trim();
     const key = `${kind}-${ref}-${idx++}`;
+    if (kind === 'param' || kind === 'mtu' || kind === 'fragmax') {
+      let display: string;
+      if (kind === 'param') display = formatParamValue(effectiveParamValue(ref), l);
+      else if (kind === 'mtu') display = String(effectiveLinkMtu(ref));
+      else {
+        const mtu = effectiveLinkMtu(ref);
+        display = String(Math.max(0, Math.floor((mtu - 20) / 8) * 8));
+      }
+      nodes.push(<span class="param-value">{display}</span>);
+      last = MARKUP_RE.lastIndex;
+      continue;
+    }
     if (kind === 'term') {
       const term = glossaryMap.get(ref);
       const zhText = label || term?.zh || ref;

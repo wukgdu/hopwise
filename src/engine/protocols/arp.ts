@@ -198,6 +198,20 @@ export function dispatchArpFrame(sim: Sim, nodeId: string, ifaceId: string, pack
       sendArpReply(sim, nodeId, replyIface?.id ?? ifaceId, replyMac, tpa, sha, spa);
       // Note: for proxy reply, SPA should be the target IP being resolved (tpa), which we already pass.
     } else {
+      if ('arp.proxy' in sim.params) {
+        sim.emit('proto.decision', {
+          node: nodeId,
+          iface: ifaceId,
+          packet: packet.id,
+          data: {
+            kind: 'arp.proxy',
+            proxied: false,
+            target: tpa,
+            note: L(`代理 ARP 未启用：R1 不是 ${tpa} 本身且不代答，丢弃该请求`, `Proxy ARP disabled: R1 is not ${tpa} and does not answer for it; drop the request`),
+            rfc: 'RFC 1027',
+          },
+        });
+      }
       sim.emit('net.drop', { node: nodeId, iface: ifaceId, packet: packet.id, data: { packetId: packet.id, reason: 'arp-not-target', target: tpa } });
     }
     return;

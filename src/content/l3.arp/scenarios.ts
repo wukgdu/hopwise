@@ -216,8 +216,8 @@ export const chapter: ChapterModule = {
           id: 'arp.proxy', title: L('代理 ARP 应答', 'Proxy ARP reply'),
           bind: { eventKind: 'proto.decision', occurrence: 1 },
           body: {
-            zh: 'PC-A 的掩码是 /16，认为 10.0.1.2 在同一链路，于是直接 ARP 询问 10.0.1.2。R1 发现目标不在本接口但路由表可达，启用 [[term:arp.proxy|代理 ARP]] 时用自己的 MAC 代替目标应答。',
-            en: 'PC-A has a /16 mask and treats 10.0.1.2 as on-link, so it ARPs directly for 10.0.1.2. R1 sees the target is not local but is routable, and with [[term:arp.proxy|proxy ARP]] enabled replies with its own MAC on behalf of the target.',
+            zh: 'PC-A 的掩码是 /16，认为 10.0.1.2 在同一链路，于是直接 ARP 询问 10.0.1.2。R1 发现目标不在本接口但路由表可达：当前代理 ARP=[[param:arp.proxy]]，启用时用自己的 MAC 代替目标应答；关闭时代理 ARP 不启用，R1 丢弃请求且不回答，PC-A 无法获得该 MAC。',
+            en: 'PC-A has a /16 mask and treats 10.0.1.2 as on-link, so it ARPs directly for 10.0.1.2. R1 sees the target is not local but is routable: proxy ARP is currently [[param:arp.proxy]]; when enabled it replies with its own MAC on behalf of the target, and when disabled R1 drops the request without replying, so PC-A gets no MAC.',
           },
           focus: [{ type: 'node', id: 'R1' }, { type: 'field', id: 'arp.spa' }, { type: 'link', id: 'L-A' }],
           drawer: 'inspector',

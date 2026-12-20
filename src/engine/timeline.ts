@@ -485,7 +485,11 @@ export function eventsForStep(tl: Timeline, bind: { eventId?: string; eventKind?
   let matches = tl.events;
   if (bind.eventKind) matches = matches.filter((e) => e.kind === bind.eventKind);
   if (bind.at !== undefined) matches = matches.filter((e) => e.t === bind.at);
-  if (matches.length === 0) return undefined;
+  if (matches.length === 0) {
+    // A destructive parameter/fault may prevent the expected event from ever happening.
+    // Anchor the explanation step to the last available event instead of dropping to t=0.
+    return tl.events.length > 0 ? tl.events[tl.events.length - 1] : undefined;
+  }
   const idx = (bind.occurrence ?? 1) - 1;
   return matches[Math.min(Math.max(idx, 0), matches.length - 1)];
 }

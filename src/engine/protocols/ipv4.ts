@@ -202,6 +202,15 @@ export function handleIpv4Frame(sim: Sim, nodeId: string, ifaceId: string, packe
   // Router: process TTL
   const ttl = Number(fields['ipv4.ttl']);
   if (ttl <= 1) {
+    sim.emit('proto.decision', {
+      node: nodeId, iface: ifaceId, packet: packet.id,
+      data: {
+        kind: 'ipv4.ttl-expired',
+        destination: dst, ttl,
+        note: L(`TTL=${ttl} 到达后减为 0：丢弃报文并回送 ICMP Time Exceeded，不再查找路由/分片`, `TTL=${ttl} decrements to 0: drop and send ICMP Time Exceeded; no route lookup or fragmentation`),
+        rfc: 'RFC 791 §3.1 / RFC 792',
+      },
+    });
     sim.emit('net.drop', {
       node: nodeId, iface: ifaceId, packet: packet.id,
       data: { packetId: packet.id, reason: 'ttl-expired', src, dst, ttl },

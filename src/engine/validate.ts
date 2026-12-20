@@ -175,7 +175,7 @@ function collectTimelineFacts(tl: Timeline) {
   return { rowKeys, packets, fields, layers, machines };
 }
 
-const MARKUP_RE = /\[\[(term|field|row|state|node|link|packet):([^\]|]+)(?:\|[^\]]*)?\]\]/g;
+const MARKUP_RE = /\[\[(term|field|row|state|node|link|packet|param|mtu|fragmax):([^\]|]+)(?:\|[^\]]*)?\]\]/g;
 
 export function validateScenario(scenario: Scenario, opts: { runFaults?: boolean } = {}): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
@@ -252,6 +252,10 @@ export function validateScenario(scenario: Scenario, opts: { runFaults?: boolean
         const ref = m[2].trim();
         if (kind === 'term') {
           if (!glossaryMap.has(ref)) issues.push({ level: 'error', where: w, message: `Unknown term: ${ref}` });
+        } else if (kind === 'param') {
+          if (!scenario.params.some((p) => p.id === ref)) issues.push({ level: 'error', where: w, message: `Unknown param token: ${ref}` });
+        } else if (kind === 'mtu' || kind === 'fragmax') {
+          if (!linkIds.has(ref)) issues.push({ level: 'error', where: w, message: `Unknown link MTU token: ${ref}` });
         } else if (kind === 'field') {
           if (!facts.fields.has(ref) && !allFieldIds().has(ref)) issues.push({ level: 'error', where: w, message: `Unknown field: ${ref}` });
         } else if (kind === 'row') {
@@ -281,23 +285,40 @@ export function validateScenario(scenario: Scenario, opts: { runFaults?: boolean
   const raw = JSON.stringify(scenario);
   const placeholder = /\bTODO\b|待补充|\bxxx\b/i.exec(raw);
   if (placeholder) issues.push({ level: 'error', where, message: `Placeholder found: ${placeholder[0]}` });
-  // fault/param variations
+  // parameter / fault variants: every extreme, option and fault must keep all step binds resolvable
   if (opts.runFaults) {
-    for (const p of scenario.params) {
+    const checkVariant = (variantWhere: string, simOpts: Parameters<typeof runScenario>[1]) => {
       try {
-        const tl2 = runScenario(scenario, { params: { [p.id]: p.default } });
-        if (tl2.events.length === 0) issues.push({ level: 'error', where: `${where}.param.${p.id}`, message: 'Empty timeline after param run' });
+        const tl2 = runScenario(scenario, simOpts);
+        if (tl2.events.length === 0) {
+          issues.push({ level: 'error', where: variantWhere, message: 'Empty timeline after variant run' });
+          return;
+        }
+        for (const step of scenario.steps) {
+          if (!eventsForStep(tl2, step.bind)) {
+            issues.push({ level: 'error', where: `${variantWhere}.step.${step.id}`, message: `bind does not resolve under variant: ${JSON.stringify(step.bind)}` });
+          }
+        }
       } catch (e: any) {
-        issues.push({ level: 'error', where: `${where}.param.${p.id}`, message: `Simulation threw: ${e?.message ?? e}` });
+        issues.push({ level: 'error', where: variantWhere, message: `Simulation threw: ${e?.message ?? e}` });
+      }
+    };
+    for (const p of scenario.params) {
+      if (p.kind === 'number') {
+        if (p.min !== undefined) checkVariant(`${where}.param.${p.id}=min`, { params: { [p.id]: p.min } });
+        if (p.max !== undefined) checkVariant(`${where}.param.${p.id}=max`, { params: { [p.id]: p.max } });
+      } else if (p.kind === 'select') {
+        for (const o of p.options ?? []) checkVariant(`${where}.param.${p.id}=${o.value}`, { params: { [p.id]: o.value } });
+      } else if (p.kind === 'boolean') {
+        checkVariant(`${where}.param.${p.id}=true`, { params: { [p.id]: true } });
+        checkVariant(`${where}.param.${p.id}=false`, { params: { [p.id]: false } });
+      }
+      if (p.kind !== 'number' && p.kind !== 'select' && p.kind !== 'boolean') {
+        checkVariant(`${where}.param.${p.id}`, { params: { [p.id]: p.default } });
       }
     }
     for (const f of scenario.faults) {
-      try {
-        const tl2 = runScenario(scenario, { faultOverrides: { [f.id]: true } });
-        if (tl2.events.length === 0) issues.push({ level: 'error', where: `${where}.fault.${f.id}`, message: 'Empty timeline after fault run' });
-      } catch (e: any) {
-        issues.push({ level: 'error', where: `${where}.fault.${f.id}`, message: `Simulation threw: ${e?.message ?? e}` });
-      }
+      checkVariant(`${where}.fault.${f.id}`, { faultOverrides: { [f.id]: true } });
     }
   }
   return issues;
