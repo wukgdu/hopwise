@@ -483,6 +483,18 @@ describe('Routing protocols', () => {
     expect(v4default?.nextHop).toBe('10.0.0.1');
   });
 
+  it('OSPFv3 master/slave compares Router IDs numerically (10.0.0.10 > 10.0.0.9)', async () => {
+    const base = (await loadScenario('rt.ospfv3', 'ospf.v3-neighbor'))!;
+    const sc: any = structuredClone(base);
+    sc.id = 'ospf.v3-master-test';
+    sc.topology.nodes.find((n: any) => n.id === 'R1').routerId = '10.0.0.9';
+    sc.topology.nodes.find((n: any) => n.id === 'R2').routerId = '10.0.0.10';
+    sc.steps = [];
+    const tl = runScenario(sc);
+    const decision = tl.events.find((e) => e.kind === 'proto.decision' && e.data.kind === 'ospfv3.master-slave');
+    expect(decision?.data.master).toBe('10.0.0.10');
+  });
+
   it('OSPFv3 DR/BDR election: priority then Router ID, non-preemptive', async () => {
     const { tl } = await tlOf('rt.ospfv3', 'ospf.v3-dr');
     const decisions = tl.events.filter((e) => e.kind === 'proto.decision' && e.data.kind === 'ospfv3.dr-election');

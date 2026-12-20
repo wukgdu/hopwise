@@ -499,7 +499,7 @@ export const ospfv3Actions = {
             sendOspfv3Packet(sim, b, a, 'ospfv3.hello', helloV3(sim, b, bIface.id, [idA]), [], true);
             upsertNeighborV3(sim, a, idB, aIface.id, prioB, '2-Way', L('进入 2-Way', 'Enter 2-Way'));
             upsertNeighborV3(sim, b, idA, bIface.id, prioA, '2-Way', L('进入 2-Way', 'Enter 2-Way'));
-            const master = idA > idB ? idA : idB;
+            const master = ipToInt(idA) > ipToInt(idB) ? idA : idB;
             sim.emit('proto.decision', {
               node: a,
               data: {
