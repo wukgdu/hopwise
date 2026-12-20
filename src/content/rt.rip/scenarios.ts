@@ -80,7 +80,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'rip.timers', title: L('RIP 定时器：30 / 180 / 120 秒', 'RIP timers: 30 / 180 / 120 s'),
-          bind: { eventKind: 'proto.timer', occurrence: 1 },
+          bind: { eventKind: 'proto.timer', occurrence: 4 },
           body: {
             zh: 'RIP 有三个定时器：每 30 秒发送一次完整 Response（为避免同步可加 0–5 秒抖动）；路由 180 秒未更新则超时进入删除流程；删除后以 metric=16 保留 120 秒（垃圾回收）再彻底移除。',
             en: 'RIP has three timers: every 30 s send a full Response (with 0–5 s jitter to avoid synchronization); a route times out after 180 s without update and enters deletion; it is retained with metric=16 for 120 s (garbage collection) before removal.',

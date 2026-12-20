@@ -46,7 +46,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'dhcp.offer', title: L('DHCPOFFER', 'DHCPOFFER'),
-          bind: { eventKind: 'app.recv', occurrence: 1 },
+          bind: { eventKind: 'app.recv', occurrence: 4 },
           body: {
             zh: '服务器回复 OFFER（Type 2）：[[field:dhcp.yiaddr]] 提供地址，op=2（BOOTREPLY），并携带选项 54 服务器标识、51 租期、1 子网掩码、3 网关、6 DNS。',
             en: 'The server returns OFFER (Type 2): [[field:dhcp.yiaddr|yiaddr]] offers the address, op=2 (BOOTREPLY), with options 54 server ID, 51 lease time, 1 subnet mask, 3 router, 6 DNS.',
@@ -56,7 +56,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'dhcp.request', title: L('DHCPREQUEST', 'DHCPREQUEST'),
-          bind: { eventKind: 'app.send', occurrence: 2 },
+          bind: { eventKind: 'app.send', occurrence: 3 },
           body: {
             zh: '客户端广播 REQUEST（Type 3），用选项 50 请求该地址、选项 54 指明所选服务器；广播让其他服务器知道其 Offer 未被选中。',
             en: 'The client broadcasts REQUEST (Type 3) with option 50 requested IP and option 54 selected server; broadcasting tells other servers their offers were not selected.',
@@ -66,7 +66,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'dhcp.ack', title: L('DHCPACK 与地址生效', 'DHCPACK and address activation'),
-          bind: { eventKind: 'explain.marker', occurrence: 1 },
+          bind: { eventKind: 'explain.marker', occurrence: 2 },
           body: {
             zh: '服务器返回 ACK（Type 5），客户端确认地址可用，配置接口地址/掩码/网关/DNS，并启动租期计时器（T1 = 租期/2 时续租，T2 = 租期×0.875 时重绑定；RFC 2131 §4.4.5 建议）。',
             en: 'The server returns ACK (Type 5); the client configures address/mask/gateway/DNS and starts lease timers (T1 = lease/2 for renewal, T2 = lease×0.875 for rebinding; recommended in RFC 2131 §4.4.5).',

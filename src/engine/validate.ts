@@ -228,6 +228,9 @@ export function validateScenario(scenario: Scenario, opts: { runFaults?: boolean
   }
   const facts = collectTimelineFacts(tl);
   // Step checks
+  const eventOrder = new Map(tl.events.map((e, i) => [e.id, i]));
+  let prevStepIndex = -1;
+  let prevStepId = '';
   const stepIds = new Set<string>();
   for (const step of scenario.steps) {
     if (stepIds.has(step.id)) issues.push({ level: 'error', where: `${where}.step.${step.id}`, message: 'Duplicate step id' });
@@ -239,7 +242,20 @@ export function validateScenario(scenario: Scenario, opts: { runFaults?: boolean
       issues.push({ level: 'error', where: `${where}.step.${step.id}`, message: 'Step missing bind' });
     } else {
       const ev = eventsForStep(tl, step.bind);
-      if (!ev) issues.push({ level: 'error', where: `${where}.step.${step.id}`, message: `bind does not resolve to any event: ${JSON.stringify(step.bind)}` });
+      if (!ev) {
+        issues.push({ level: 'error', where: `${where}.step.${step.id}`, message: `bind does not resolve to any event: ${JSON.stringify(step.bind)}` });
+      } else {
+        const idx = eventOrder.get(ev.id) ?? -1;
+        if (idx <= prevStepIndex) {
+          issues.push({
+            level: 'error',
+            where: `${where}.step.${step.id}`,
+            message: `Step does not advance the timeline past ${prevStepId || 'start'} (event index ${idx} <= ${prevStepIndex})`,
+          });
+        }
+        prevStepIndex = idx;
+        prevStepId = step.id;
+      }
     }
     for (const focus of step.focus) validateFocusRef(focus, scenario, facts, `${where}.step.${step.id}.focus`, issues);
     // markup refs

@@ -36,6 +36,17 @@ export const chapter: ChapterModule = {
       ],
       steps: [
         {
+          id: 'vxlan.overhead', title: L('封装顺序与 50 字节开销', 'Encapsulation order and 50-byte overhead'),
+          bind: { eventKind: 'app.send', occurrence: 3 },
+          body: {
+            zh: '封装顺序（由外到内）：外层 Ethernet → 外层 IPv4 → UDP（目的 4789）→ VXLAN → 内层 Ethernet → 内层 IP。固定开销 = 外层 Eth 14 + 外层 IPv4 20 + UDP 8 + VXLAN 8 = 50 字节（不含外层 FCS）。',
+            en: 'Encapsulation order (outer to inner): outer Ethernet → outer IPv4 → UDP (dst 4789) → VXLAN → inner Ethernet → inner IP. Fixed overhead = outer Eth 14 + outer IPv4 20 + UDP 8 + VXLAN 8 = 50 bytes (excluding outer FCS).',
+          },
+          focus: [{ type: 'layer', proto: 'vxlan' }, { type: 'node', id: 'VTEP1' }, { type: 'link', id: 'L12' }],
+          drawer: 'inspector',
+          notes: { zh: '出处：RFC 7348 §5 给出四层头部顺序与各头部长度；50 字节为 14+20+8+8 的推导值。', en: 'Source: RFC 7348 §5 gives the four-header order and header lengths; 50 bytes is the derived sum 14+20+8+8.' },
+        },
+        {
           id: 'vxlan.header', title: L('VXLAN 8 字节头部', '8-byte VXLAN header'),
           bind: { eventKind: 'proto.decision', occurrence: 1 },
           body: {
@@ -47,15 +58,14 @@ export const chapter: ChapterModule = {
           notes: { zh: '出处：RFC 7348 §5（VXLAN Frame Format，Flags/VNI/Reserved 位宽与 I 标志；UDP 目的端口 4789）。', en: 'Source: RFC 7348 §5 (VXLAN Frame Format: Flags/VNI/Reserved widths and I flag; UDP destination port 4789).' },
         },
         {
-          id: 'vxlan.overhead', title: L('封装顺序与 50 字节开销', 'Encapsulation order and 50-byte overhead'),
-          bind: { eventKind: 'app.send', occurrence: 1 },
+          id: 'vxlan.decap', title: L('解封装并检查 I 标志', 'Decapsulate and check I flag'),
+          bind: { eventKind: 'app.recv', occurrence: 4 },
           body: {
-            zh: '封装顺序（由外到内）：外层 Ethernet → 外层 IPv4 → UDP（目的 4789）→ VXLAN → 内层 Ethernet → 内层 IP。固定开销 = 外层 Eth 14 + 外层 IPv4 20 + UDP 8 + VXLAN 8 = 50 字节（不含外层 FCS）。',
-            en: 'Encapsulation order (outer to inner): outer Ethernet → outer IPv4 → UDP (dst 4789) → VXLAN → inner Ethernet → inner IP. Fixed overhead = outer Eth 14 + outer IPv4 20 + UDP 8 + VXLAN 8 = 50 bytes (excluding outer FCS).',
+            zh: 'VTEP2 去掉外层 Eth/IP/UDP/VXLAN，得到原始内层以太网帧并交付本地 VNI 域。[[field:vxlan.flags]] 的 I 位必须为 1，否则丢弃。',
+            en: 'VTEP2 strips outer Eth/IP/UDP/VXLAN, recovering the original inner Ethernet frame for the local VNI domain. The I bit in [[field:vxlan.flags|Flags]] must be 1 or the packet is dropped.',
           },
-          focus: [{ type: 'layer', proto: 'vxlan' }, { type: 'node', id: 'VTEP1' }, { type: 'link', id: 'L12' }],
+          focus: [{ type: 'field', id: 'vxlan.flags' }, { type: 'node', id: 'VTEP2' }],
           drawer: 'inspector',
-          notes: { zh: '出处：RFC 7348 §5 给出四层头部顺序与各头部长度；50 字节为 14+20+8+8 的推导值。', en: 'Source: RFC 7348 §5 gives the four-header order and header lengths; 50 bytes is the derived sum 14+20+8+8.' },
         },
         {
           id: 'vxlan.learn', title: L('数据平面学习', 'Data-plane learning'),
@@ -69,16 +79,6 @@ export const chapter: ChapterModule = {
           notes: { zh: '出处：RFC 7348 §4.1（远端 VTEP 学习内层源 MAC 到源 VTEP 的映射）。', en: 'Source: RFC 7348 §4.1 (remote VTEP learns inner source MAC to source VTEP mapping).' },
         },
         {
-          id: 'vxlan.decap', title: L('解封装并检查 I 标志', 'Decapsulate and check I flag'),
-          bind: { eventKind: 'app.recv', occurrence: 1 },
-          body: {
-            zh: 'VTEP2 去掉外层 Eth/IP/UDP/VXLAN，得到原始内层以太网帧并交付本地 VNI 域。[[field:vxlan.flags]] 的 I 位必须为 1，否则丢弃。',
-            en: 'VTEP2 strips outer Eth/IP/UDP/VXLAN, recovering the original inner Ethernet frame for the local VNI domain. The I bit in [[field:vxlan.flags|Flags]] must be 1 or the packet is dropped.',
-          },
-          focus: [{ type: 'field', id: 'vxlan.flags' }, { type: 'node', id: 'VTEP2' }],
-          drawer: 'inspector',
-        },
-        {
           id: 'vxlan.flood', title: L('未知单播/广播：头端复制', 'Unknown unicast/broadcast: head-end replication'),
           bind: { eventKind: 'net.flood', occurrence: 1 },
           body: {
@@ -90,7 +90,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'vxlan.mtu', title: L('MTU 超限：VTEP 不分片', 'MTU exceeded: VTEP does not fragment'),
-          bind: { eventKind: 'proto.decision', occurrence: 3 },
+          bind: { eventKind: 'proto.decision', occurrence: 6 },
           body: {
             zh: '内层帧 1500B + 封装开销 50B = 1550B > 路径 MTU 1500B。RFC 7348 §4.3 要求 VTEP 不得分片 VXLAN 包：该帧被丢弃；中间路由器可能分片，目的 VTEP 可静默丢弃分片（也可用路径 MTU 发现避免）。',
             en: 'Inner frame 1500 B + overhead 50 B = 1550 B exceeds path MTU 1500 B. RFC 7348 §4.3 requires VTEPs MUST NOT fragment VXLAN packets: the frame is dropped; intermediate routers may fragment, and the destination VTEP MAY silently discard fragments (PMTUD avoids this).',

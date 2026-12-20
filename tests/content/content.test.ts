@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test';
-import { loadAllChapters } from '../../src/content/catalog.ts';
+import { loadAllChapters, loadScenario } from '../../src/content/catalog.ts';
 import { runScenario } from '../../src/engine/sim.ts';
 import { validateAll } from '../../scripts/validate-content.ts';
-import { validateGlossary, validateProtocolDefinitions } from '../../src/engine/validate.ts';
+import { validateGlossary, validateProtocolDefinitions, validateScenario } from '../../src/engine/validate.ts';
 import { glossary } from '../../src/i18n/glossary.ts';
 import type { ChapterId, Scenario } from '../../src/engine/types.ts';
 
@@ -43,6 +43,14 @@ describe('content validation', () => {
       }
     }
   }, 30000);
+
+  it('validateScenario rejects explanation steps that go backwards in the timeline', async () => {
+    const base = structuredClone((await loadScenario('l3.ipv4', 'ipv4.hop-by-hop'))!);
+    base.id = 'backwards-step-order-test';
+    base.steps = [base.steps[1], base.steps[0], ...base.steps.slice(2)];
+    const issues = validateScenario(base);
+    expect(issues.some((i) => i.level === 'error' && i.message.includes('does not advance'))).toBe(true);
+  });
 
   it('every scenario has bilingual localized strings, rfc citations and no placeholders', async () => {
     const chapters = await loadAllChapters();

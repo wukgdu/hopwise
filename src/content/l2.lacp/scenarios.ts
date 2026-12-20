@@ -50,6 +50,16 @@ export const chapter: ChapterModule = {
       ],
       steps: [
         {
+          id: 'lacp.negotiating', title: L('协商状态与模式', 'Negotiation state and mode'),
+          bind: { eventKind: 'proto.decision', occurrence: 1 },
+          body: {
+            zh: '[[term:lacp.aggregation|链路聚合]]协商中，至少一端必须为主动模式才会发送 LACPDU。两端 Actor/Partner 信息一致并且状态位允许时，成员链路被选中进入聚合组。',
+            en: 'During [[term:lacp.aggregation|link aggregation]] negotiation, at least one side must be active to send LACPDUs. When Actor/Partner information matches and state bits allow, the member link is selected into the aggregate.',
+          },
+          focus: [{ type: 'node', id: 'SW1' }, { type: 'link', id: 'L1' }],
+          drawer: 'fsm',
+        },
+        {
           id: 'lacp.pdu', title: L('LACPDU 字段', 'LACPDU fields'),
           bind: { eventKind: 'net.tx', occurrence: 1 },
           body: {
@@ -61,18 +71,8 @@ export const chapter: ChapterModule = {
           notes: { zh: '出处：IEEE 802.1AX。TLV 长度按标准编码核对。', en: 'Source: IEEE 802.1AX. TLV lengths checked against standard encoding.' },
         },
         {
-          id: 'lacp.negotiating', title: L('协商状态与模式', 'Negotiation state and mode'),
-          bind: { eventKind: 'proto.decision', occurrence: 1 },
-          body: {
-            zh: '[[term:lacp.aggregation|链路聚合]]协商中，至少一端必须为主动模式才会发送 LACPDU。两端 Actor/Partner 信息一致并且状态位允许时，成员链路被选中进入聚合组。',
-            en: 'During [[term:lacp.aggregation|link aggregation]] negotiation, at least one side must be active to send LACPDUs. When Actor/Partner information matches and state bits allow, the member link is selected into the aggregate.',
-          },
-          focus: [{ type: 'node', id: 'SW1' }, { type: 'link', id: 'L1' }],
-          drawer: 'fsm',
-        },
-        {
           id: 'lacp.attached', title: L('成员加入并开始转发', 'Member attached and forwarding'),
-          bind: { eventKind: 'proto.state', occurrence: 1 },
+          bind: { eventKind: 'proto.state', occurrence: 5 },
           body: {
             zh: '状态机从 Negotiating 进入 Attached，再到 Forwarding：同步（Synchronization）以及 Collecting/Distributing 位被置位。注意本状态机是教学抽象，IEEE 802.1AX 标准使用状态位而非此枚举。',
             en: 'The state machine moves from Negotiating to Attached, then Forwarding: Synchronization plus Collecting/Distributing bits are set. This state machine is a teaching abstraction; IEEE 802.1AX itself uses state bits, not this enum.',

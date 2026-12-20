@@ -39,7 +39,7 @@ export const chapter: ChapterModule = {
       steps: [
         {
           id: 'tcp.syn', title: L('SYN：客户端发起连接', 'SYN: client opens connection'),
-          bind: { eventKind: 'app.send', occurrence: 1 },
+          bind: { eventKind: 'app.send', occurrence: 3 },
           body: {
             zh: 'PC-A 主动打开：状态 CLOSED → SYN_SENT，发送 SYN=1、seq=1000 的段，通告 [[field:tcp.window]] 与选项 MSS/Window Scale/SACK。注意 RFC 9293 首部 Reserved 为 4 位，控制位依次 CWR/ECE/URG/ACK/PSH/RST/SYN/FIN。',
             en: 'PC-A opens actively: CLOSED → SYN_SENT, sends SYN=1 with seq=1000, advertising [[field:tcp.window|Window]] and MSS/Window Scale/SACK options. In RFC 9293 the header Reserved field is 4 bits and control bits are CWR/ECE/URG/ACK/PSH/RST/SYN/FIN.',
@@ -50,7 +50,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'tcp.synack', title: L('SYN/ACK：服务端确认并同步', 'SYN/ACK: server acknowledges and synchronizes'),
-          bind: { eventKind: 'app.recv', occurrence: 1 },
+          bind: { eventKind: 'app.send', occurrence: 4 },
           body: {
             zh: 'PC-B 从 LISTEN → SYN_RCVD，回送 SYN=1、ACK=1：seq=5000（服务端 ISN）、ack=1001（客户端 seq+1，SYN 消耗一个序号）。',
             en: 'PC-B moves LISTEN → SYN_RCVD and replies SYN=1, ACK=1 with seq=5000 (server ISN) and ack=1001 (client seq+1; SYN consumes one sequence number).',
@@ -60,7 +60,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'tcp.ack', title: L('ACK：连接建立', 'ACK: connection established'),
-          bind: { eventKind: 'proto.state', occurrence: 3 },
+          bind: { eventKind: 'proto.state', occurrence: 4 },
           body: {
             zh: 'PC-A 发送 ACK=1（seq=1001、ack=5001）进入 ESTABLISHED；PC-B 收到后也从 SYN_RCVD → ESTABLISHED。连接表记录四元组、状态、序号和窗口。',
             en: 'PC-A sends ACK=1 (seq=1001, ack=5001) and enters ESTABLISHED; on receipt PC-B also moves SYN_RCVD → ESTABLISHED. The connection table records the 4-tuple, state, sequence numbers and window.',
@@ -70,7 +70,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'tcp.data', title: L('数据传输与累积确认', 'Data transfer and cumulative ACK'),
-          bind: { eventKind: 'app.recv', occurrence: 4 },
+          bind: { eventKind: 'app.recv', occurrence: 7 },
           body: {
             zh: '客户端发送 100 字节数据段（PSH+ACK），服务端回复 ACK：ack = seq + 长度（累积确认）。两个数据段后客户端 cwnd 随 ACK 增长。',
             en: 'The client sends a 100-byte data segment (PSH+ACK); the server replies ACK with ack = seq + length (cumulative acknowledgment). After two segments the client cwnd grows with ACKs.',
@@ -196,7 +196,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'rto.ack', title: L('重传后收到 ACK', 'ACK received after retransmission'),
-          bind: { eventKind: 'app.recv', occurrence: 4 },
+          bind: { eventKind: 'app.recv', occurrence: 8 },
           body: {
             zh: '服务器收到重传段后回复 ACK，ack=1101 确认全部 100 字节；客户端停止定时器并推进发送窗口。',
             en: 'The server receives the retransmitted segment and replies ACK with ack=1101 acknowledging all 100 bytes; the client stops the timer and advances its window.',

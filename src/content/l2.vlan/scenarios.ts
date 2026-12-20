@@ -74,16 +74,6 @@ export const chapter: ChapterModule = {
           drawer: 'tables',
         },
         {
-          id: 'vlan.trunk-forward', title: L('Trunk 携带标签透传', 'Trunk transports tagged frame'),
-          bind: { eventKind: 'proto.decision', occurrence: 3 },
-          body: {
-            zh: 'S1 到 S2 的 p2 为 trunk 端口，允许 VLAN 10/20。VID 10 在允许列表中且不是 native VLAN，所以帧携带 802.1Q 标签通过 trunk。VID 30 不在允许列表，会被丢弃。',
-            en: 'S1 p2 toward S2 is a trunk allowing VLAN 10/20. VID 10 is allowed and not the native VLAN, so the frame crosses the trunk with its 802.1Q tag. VID 30 is not allowed and is dropped.',
-          },
-          focus: [{ type: 'link', id: 'L-T' }, { type: 'field', id: 'vlan.vid' }, { type: 'node', id: 'S1' }],
-          drawer: 'inspector',
-        },
-        {
           id: 'vlan.native', title: L('Native VLAN 不带标签', 'Native VLAN is untagged'),
           bind: { eventKind: 'proto.decision', occurrence: 2 },
           body: {
@@ -94,8 +84,18 @@ export const chapter: ChapterModule = {
           drawer: 'inspector',
         },
         {
+          id: 'vlan.trunk-forward', title: L('Trunk 携带标签透传', 'Trunk transports tagged frame'),
+          bind: { eventKind: 'net.tx', occurrence: 2 },
+          body: {
+            zh: 'S1 到 S2 的 p2 为 trunk 端口，允许 VLAN 10/20。VID 10 在允许列表中且不是 native VLAN，所以帧携带 802.1Q 标签通过 trunk。VID 30 不在允许列表，会被丢弃。',
+            en: 'S1 p2 toward S2 is a trunk allowing VLAN 10/20. VID 10 is allowed and not the native VLAN, so the frame crosses the trunk with its 802.1Q tag. VID 30 is not allowed and is dropped.',
+          },
+          focus: [{ type: 'link', id: 'L-T' }, { type: 'field', id: 'vlan.vid' }, { type: 'node', id: 'S1' }],
+          drawer: 'inspector',
+        },
+        {
           id: 'vlan.strip', title: L('出口剥离标签', 'Egress tag stripping'),
-          bind: { eventKind: 'proto.decision', occurrence: 4 },
+          bind: { eventKind: 'proto.decision', occurrence: 3 },
           body: {
             zh: 'S2 从 trunk 收到 VID=10 的帧，查表后从 access 端口 p2 发往 PC-B；因为 p2 属于 VLAN 10，出站时剥离 802.1Q 标签，主机看到普通以太网帧。',
             en: 'S2 receives the VID=10 frame from the trunk, looks up the destination and sends it out access port p2 toward PC-B; since p2 is VLAN 10, the 802.1Q tag is stripped so the host sees a normal Ethernet frame.',

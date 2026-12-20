@@ -64,7 +64,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'isis.adj', title: L('Level 1 邻接与 L1 LSP 泛洪', 'Level 1 adjacency and L1 LSP flooding'),
-          bind: { eventKind: 'proto.decision', occurrence: 1 },
+          bind: { eventKind: 'proto.decision', occurrence: 2 },
           body: {
             zh: 'R1 与 R2 建立 L1 邻接（邻居表记录 System ID、接口与状态 Up）。每台路由器产生 L1 LSP（[[term:isis.lsp|Type 18]]，固定首部 27 字节）并泛洪给邻接邻居：LSP ID = Source ID(6)+Pseudonode ID(1)+LSP Number(1)，Remaining Lifetime 最大 1200 秒（MaxAge），序列号用于判断新旧；接收方将 LSP 写入 LSDB。',
             en: 'R1 and R2 bring up an L1 adjacency (neighbor table stores System ID, interface and Up state). Each router originates an L1 LSP ([[term:isis.lsp|Type 18]], 27-byte fixed header) and floods it to adjacent peers: LSP ID = Source ID(6) + Pseudonode ID(1) + LSP Number(1), Remaining Lifetime capped by MaxAge 1200 s, and sequence numbers determine freshness; receivers install the LSP into LSDB.',

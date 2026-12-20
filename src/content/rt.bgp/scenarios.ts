@@ -64,7 +64,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'bgp.open', title: L('OPEN 字段与协商', 'OPEN fields and negotiation'),
-          bind: { eventKind: 'app.send', occurrence: 1 },
+          bind: { eventKind: 'app.send', occurrence: 2 },
           body: {
             zh: 'OPEN（类型 1）包含 [[field:bgp.open.version]]=4、[[field:bgp.open.myAs]]（2 字节）、[[field:bgp.open.holdTime]]、[[field:bgp.open.bgpId]]、可选参数长度与参数。Hold Time 取双方较小值，且必须为 0 或至少 3 秒；KEEPALIVE 间隔建议为 Hold Time 的 1/3，且不低于 1 秒一条。',
             en: 'OPEN (type 1) has [[field:bgp.open.version|Version]]=4, [[field:bgp.open.myAs|My AS]] (2 octets), [[field:bgp.open.holdTime|Hold Time]], [[field:bgp.open.bgpId|BGP Identifier]], optional parameters length and parameters. Hold Time is the smaller value and MUST be 0 or at least 3 s; KEEPALIVE is suggested every 1/3 of Hold Time, not more often than once per second.',
@@ -112,7 +112,7 @@ export const chapter: ChapterModule = {
       steps: [
         {
           id: 'upd.fields', title: L('UPDATE 字段', 'UPDATE fields'),
-          bind: { eventKind: 'proto.decision', occurrence: 1 },
+          bind: { eventKind: 'app.send', occurrence: 5 },
           body: {
             zh: 'UPDATE（类型 2）包含 [[field:bgp.update.withdrawnLen]] + Withdrawn Routes、[[field:bgp.update.pathAttrLen]] + Path Attributes、以及 NLRI。R1 向 eBGP 邻居导出时在 AS_PATH 前添加本端 AS 65001，NEXT_HOP 为自身接口 10.0.0.1。',
             en: 'UPDATE (type 2) contains [[field:bgp.update.withdrawnLen|Withdrawn Routes Length]] + Withdrawn Routes, [[field:bgp.update.pathAttrLen|Total Path Attribute Length]] + Path Attributes, and NLRI. Advertising to an eBGP peer, R1 prepends its AS 65001 to AS_PATH and sets NEXT_HOP to 10.0.0.1.',
@@ -123,7 +123,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'upd.adjin', title: L('写入 Adj-RIB-In', 'Install into Adj-RIB-In'),
-          bind: { eventKind: 'table.insert', occurrence: 6 },
+          bind: { eventKind: 'table.insert', occurrence: 5 },
           body: {
             zh: 'R2 收到 UPDATE，将路由写入该邻居的 Adj-RIB-In：前缀 203.0.113.0/24、对端 10.0.0.1、AS_PATH [65001]、LOCAL_PREF、MED、ORIGIN。',
             en: 'R2 receives UPDATE and installs the route into that peer\'s Adj-RIB-In: prefix 203.0.113.0/24, peer 10.0.0.1, AS_PATH [65001], LOCAL_PREF, MED, ORIGIN.',
@@ -133,7 +133,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'upd.locrib', title: L('Loc-RIB 安装最佳路由', 'Install best route in Loc-RIB'),
-          bind: { eventKind: 'proto.decision', occurrence: 2 },
+          bind: { eventKind: 'table.insert', occurrence: 6 },
           body: {
             zh: 'R2 对候选路由运行选路（唯一候选直接胜出），把结果写入 Loc-RIB；之后 Phase 3 只会把 Loc-RIB 路由按策略导出到 Adj-RIB-Out。',
             en: 'R2 runs best-path on candidates (single candidate wins) and installs the result in Loc-RIB; Phase 3 then exports only Loc-RIB routes to Adj-RIB-Out per policy.',
@@ -325,7 +325,7 @@ export const chapter: ChapterModule = {
       steps: [
         {
           id: 'rr.origin', title: L('RR 从客户学到路由', 'RR learns from a client'),
-          bind: { eventKind: 'table.insert', occurrence: 1 },
+          bind: { eventKind: 'table.insert', occurrence: 10 },
           body: {
             zh: 'R2 被配置为 [[term:bgp.rr|路由反射器]]（RFC 4456）。它从客户 R3 收到 iBGP 路由 198.51.100.0/24，正常写入 Adj-RIB-In 并选为最佳。',
             en: 'R2 is configured as a [[term:bgp.rr|Route Reflector]] (RFC 4456). It receives iBGP route 198.51.100.0/24 from client R3, installs Adj-RIB-In and selects it as best.',
@@ -335,7 +335,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'rr.reflect', title: L('反射给 R4：加 ORIGINATOR_ID/CLUSTER_LIST', 'Reflect to R4 with ORIGINATOR_ID/CLUSTER_LIST'),
-          bind: { eventKind: 'proto.decision', occurrence: 4 },
+          bind: { eventKind: 'proto.decision', occurrence: 5 },
           body: {
             zh: 'RR 可以把 iBGP 路由反射给其他 iBGP 邻居（客户）。为防止环路，反射时添加 [[term:bgp.rr|ORIGINATOR_ID]]（最初通告者的 Router ID = 3.3.3.3）和 CLUSTER_LIST（加入本 Cluster ID = 2.2.2.2）。这些属性类型码分别为 9 和 10（RFC 4456）。',
             en: 'An RR may reflect iBGP routes to other iBGP peers (clients). To prevent loops it adds [[term:bgp.rr|ORIGINATOR_ID]] (originator Router ID = 3.3.3.3) and CLUSTER_LIST (prepends local Cluster ID = 2.2.2.2). Their type codes are 9 and 10 (RFC 4456).',
@@ -346,7 +346,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'rr.r4', title: L('R4 学习并安装路由', 'R4 learns and installs route'),
-          bind: { eventKind: 'table.insert', occurrence: 10 },
+          bind: { eventKind: 'table.insert', occurrence: 14 },
           body: {
             zh: 'R4 收到反射的 UPDATE，识别 ORIGINATOR_ID/CLUSTER_LIST 并检查是否自身 BGP Identifier 在 ORIGINATOR_ID（防环），然后写入 Adj-RIB-In 与 Loc-RIB。',
             en: 'R4 receives the reflected UPDATE, processes ORIGINATOR_ID/CLUSTER_LIST, rejects it if its own BGP Identifier equals ORIGINATOR_ID (loop prevention), and installs Adj-RIB-In and Loc-RIB.',

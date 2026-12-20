@@ -86,7 +86,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'eth.known-unicast', title: L('命中 MAC 表：单播转发', 'MAC table hit: unicast forwarding'),
-          bind: { eventKind: 'net.tx', occurrence: 2 },
+          bind: { eventKind: 'net.tx', occurrence: 5 },
           body: {
             zh: 'PC-B 发给 PC-A 的帧目的 MAC 已在表中且对应端口 p1。交换机只从 p1 转发，不再向 p3 泛洪，这就是查表命中后的单播转发。',
             en: 'PC-B\'s frame targets PC-A\'s MAC, which is present on p1. The switch forwards only out p1, not flooding to p3 — unicast forwarding after a table hit.',

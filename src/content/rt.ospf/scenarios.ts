@@ -52,7 +52,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'ospf.hello', title: L('Hello 报文与双向确认', 'Hello and bidirectional confirmation'),
-          bind: { eventKind: 'app.recv', occurrence: 1 },
+          bind: { eventKind: 'net.tx', occurrence: 3 },
           body: {
             zh: 'Hello 含 [[field:ospf.hello.helloInterval]]（示例 LAN 10 秒）、[[field:ospf.hello.priority]]、[[field:ospf.hello.deadInterval]]（常见 40 秒 = 4×Hello）、DR/BDR 与邻居列表。收到 Hello 但列表中没有自己 → Init；看到自己 → 2-Way。',
             en: 'Hello carries [[field:ospf.hello.helloInterval|HelloInterval]] (sample LAN 10 s), [[field:ospf.hello.priority|Rtr Pri]], [[field:ospf.hello.deadInterval|RouterDeadInterval]] (common 40 s = 4×Hello), DR/BDR and neighbor list. Hello received without self → Init; self listed → 2-Way.',
@@ -185,7 +185,7 @@ export const chapter: ChapterModule = {
       steps: [
         {
           id: 'lsa.header', title: L('Router-LSA（Type 1）', 'Router-LSA (Type 1)'),
-          bind: { eventKind: 'table.insert', occurrence: 1 },
+          bind: { eventKind: 'table.insert', occurrence: 5 },
           body: {
             zh: '每台路由器在区域内产生一条 Router-LSA（类型 1），描述自身接口链路与 [[field:ospf.type]] 等。OSPF LSA 类型：1 Router、2 Network、3 Summary(IP)、4 ASBR-Summary、5 AS-External（以上 RFC 2328 §12.4）；7 NSSA-External（RFC 3101 §2.3）。',
             en: 'Each router originates one Router-LSA (type 1) per area describing its links and [[field:ospf.type|types]]. OSPF LSA types: 1 Router, 2 Network, 3 Summary(IP), 4 ASBR-Summary, 5 AS-External (RFC 2328 §12.4); 7 NSSA-External (RFC 3101 §2.3).',
@@ -196,7 +196,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'lsa.flood', title: L('LSA 泛洪与确认', 'LSA flooding and acknowledgment'),
-          bind: { eventKind: 'proto.decision', occurrence: 1 },
+          bind: { eventKind: 'proto.decision', occurrence: 3 },
           body: {
             zh: '[[term:ospf.flooding|泛洪]]：收到新 LSA 后写入本地 LSDB，再从其他接口转发给邻居，并由 LSAck 确认；通过序列号判断新旧，避免重复泛洪。',
             en: '[[term:ospf.flooding|Flooding]]: a new LSA is installed in the local LSDB, forwarded to neighbors on other interfaces, and acknowledged by LSAck; sequence numbers decide freshness and suppress duplicates.',
@@ -206,7 +206,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'spf.steps', title: L('Dijkstra SPF：逐跳加入 SPT', 'Dijkstra SPF: adding nodes to SPT'),
-          bind: { eventKind: 'proto.decision', occurrence: 12 },
+          bind: { eventKind: 'proto.decision', occurrence: 19 },
           body: {
             zh: '每台路由器以自己为根运行 [[term:ospf.spf|SPF]]：反复选择当前开销最小的未访问节点加入最短路径树，并松弛（relax）相邻链路。R1→R2 开销 10，R2→R3 开销 20，所以 R1 到 R3 为 30，而不是经过其他路径。',
             en: 'Each router runs [[term:ospf.spf|SPF]] rooted at itself: repeatedly add the unvisited node with lowest cost to the shortest-path tree and relax adjacent links. R1→R2 costs 10 and R2→R3 costs 20, so R1→R3 is 30.',
@@ -217,7 +217,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'spf.route', title: L('写入路由表', 'Install routes'),
-          bind: { eventKind: 'table.insert', occurrence: 10 },
+          bind: { eventKind: 'table.insert', occurrence: 19 },
           body: {
             zh: 'SPF 为每个可达网络生成下一跳、出接口和度量并写入 RIB。例如 R2 到 H1 所在 10.0.0.0/24 的下一跳是 R1 接口 10.0.1.1，开销 10。',
             en: 'SPF computes next hop, egress interface and metric for each reachable network and installs it in the RIB. For example, R2 reaches H1\'s 10.0.0.0/24 via R1 interface 10.0.1.1 with cost 10.',
@@ -273,7 +273,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'conv.reflood', title: L('重新泛洪与 SPF 重算', 'Reflood and rerun SPF'),
-          bind: { eventKind: 'proto.decision', occurrence: 1 },
+          bind: { eventKind: 'proto.decision', occurrence: 33 },
           body: {
             zh: '邻居状态回到 Down，路由器产生新的 Router-LSA 并重新泛洪；随后重新运行 [[term:ospf.spf|SPF]]。断链使 R3 不可从 R2 到达。',
             en: 'Neighbor state returns to Down; routers originate new Router-LSAs and reflood; then [[term:ospf.spf|SPF]] reruns. The broken link makes R3 unreachable from R2.',

@@ -42,7 +42,7 @@ export const chapter: ChapterModule = {
       steps: [
         {
           id: 'echo.req', title: L('Echo 请求（Type 8）', 'Echo Request (Type 8)'),
-          bind: { eventKind: 'app.send', occurrence: 1 },
+          bind: { eventKind: 'app.send', occurrence: 3 },
           body: {
             zh: 'ping 构造 ICMP Echo 请求：[[field:icmp.type]]=8、[[field:icmp.code]]=0、[[field:icmp.checksum]] 覆盖整个 ICMP 报文、[[field:icmp.rest]] 中 16 位 Identifier + 16 位 Sequence 用于匹配请求与应答。',
             en: 'ping builds an ICMP Echo Request: [[field:icmp.type|Type]]=8, [[field:icmp.code|Code]]=0, [[field:icmp.checksum|Checksum]] over the whole ICMP message, and [[field:icmp.rest|Rest of Header]] holds a 16-bit Identifier + 16-bit Sequence to match replies.',
@@ -53,7 +53,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'echo.route', title: L('逐跳到达目的主机', 'Hop-by-hop to destination'),
-          bind: { eventKind: 'net.rx', occurrence: 2 },
+          bind: { eventKind: 'net.rx', occurrence: 9 },
           body: {
             zh: 'Echo 请求经过 R1、R2 转发，TTL 每跳递减；到达 PC-B 时目的 IP 匹配本机接口。',
             en: 'The Echo Request is forwarded by R1 and R2 with TTL decremented per hop; at PC-B the destination IP matches a local interface.',
@@ -63,7 +63,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'echo.rep', title: L('Echo 应答（Type 0）', 'Echo Reply (Type 0)'),
-          bind: { eventKind: 'app.recv', occurrence: 1 },
+          bind: { eventKind: 'app.send', occurrence: 8 },
           body: {
             zh: 'PC-B 生成 Echo Reply：[[field:icmp.type]]=0、Code=0，原样带回 Identifier/Sequence 与数据，源/目的 IP 对调。',
             en: 'PC-B generates an Echo Reply: [[field:icmp.type|Type]]=0, Code=0, echoing Identifier/Sequence and data, with source/destination IP swapped.',
@@ -73,7 +73,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'echo.recv', title: L('发起方收到 Echo 应答', 'Initiator receives Echo Reply'),
-          bind: { eventKind: 'app.recv', occurrence: 3 },
+          bind: { eventKind: 'app.recv', occurrence: 8 },
           body: {
             zh: 'PC-A 收到 Type 0，凭 Identifier/Sequence 匹配到发出的请求，计算往返时间。第二次 ping（Sequence=2）重复同一过程。',
             en: 'PC-A receives Type 0, matches it by Identifier/Sequence and computes RTT. The second ping (Sequence=2) repeats the same exchange.',
@@ -124,7 +124,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'tr.dest', title: L('TTL 足够到达目的：Echo Reply', 'TTL large enough: Echo Reply'),
-          bind: { eventKind: 'app.recv', occurrence: 3 },
+          bind: { eventKind: 'app.recv', occurrence: 10 },
           body: {
             zh: '当 TTL 足够大时探测包到达 PC-B，PC-B 返回 Echo Reply（Type 0），traceroute 结束并得到整条路径。',
             en: 'When TTL is large enough the probe reaches PC-B, which returns Echo Reply (Type 0); traceroute finishes with the full path.',

@@ -54,7 +54,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'nd.na', title: L('Neighbor Advertisement（Type 136）', 'Neighbor Advertisement (Type 136)'),
-          bind: { eventKind: 'app.recv', occurrence: 1 },
+          bind: { eventKind: 'net.rx', occurrence: 2 },
           body: {
             zh: 'PC-B 发现目标是自己的地址，学习 PC-A 的地址映射，并单播回送 NA（Type 136）。NA 的 [[field:icmpv6.ndFlags]] 含 Solicited/Override 位（R 位表示路由器）。',
             en: 'PC-B sees the target is its own address, learns PC-A\'s mapping, and unicasts an NA (Type 136). [[field:icmpv6.ndFlags|Flags]] carry Solicited/Override (R bit marks a router).',
@@ -65,7 +65,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'nd.cache', title: L('写入邻居缓存', 'Install neighbor cache'),
-          bind: { eventKind: 'table.insert', occurrence: 1 },
+          bind: { eventKind: 'table.insert', occurrence: 2 },
           body: {
             zh: '收到 NA 后，PC-A 将 2001:db8:1::20 → 00:bb:00:00:00:02 写入邻居缓存，后续报文直接封装以太网帧，作用相当于 IPv4 的 [[term:arp.cache|ARP 缓存]]。',
             en: 'After receiving NA, PC-A installs 2001:db8:1::20 → 00:bb:00:00:00:02 in its neighbor cache; later packets are framed directly, serving the role of the IPv4 [[term:arp.cache|ARP cache]].',
@@ -122,7 +122,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'slaac.addr', title: L('EUI-64 生成全局地址', 'EUI-64 forms global address'),
-          bind: { eventKind: 'explain.marker', occurrence: 1 },
+          bind: { eventKind: 'explain.marker', occurrence: 2 },
           body: {
             zh: 'EUI-64：把 MAC 中间插入 ff:fe 并翻转 U/L 位（首字节 bit1），得到 64 位接口标识，再与前缀拼成 /64 全局地址。本示例 PC-A 的 MAC 为 02:00:00:00:00:10。',
             en: 'EUI-64: insert ff:fe in the middle of the MAC and flip the U/L bit (bit 1 of first octet) to form a 64-bit interface ID, then prepend the /64 prefix. Here PC-A\'s MAC is 02:00:00:00:00:10.',
@@ -162,7 +162,7 @@ export const chapter: ChapterModule = {
       steps: [
         {
           id: 'v6.encap', title: L('源主机解析路由器的链路层地址', 'Host resolves the router link-layer address'),
-          bind: { eventKind: 'app.send', occurrence: 1 },
+          bind: { eventKind: 'app.send', occurrence: 3 },
           body: {
             zh: '目的地址 2001:db8:2::20 不在链路上，PC-A 通过 ND 解析默认路由器（2001:db8:1::1）的 MAC，然后把 IPv6 包封装进以太网帧（EtherType 0x86DD）。',
             en: 'Destination 2001:db8:2::20 is off-link; PC-A uses ND to resolve the default router (2001:db8:1::1) MAC, then frames the IPv6 packet (EtherType 0x86DD).',
@@ -172,7 +172,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'v6.fwd', title: L('R1 转发：Hop Limit 64 → 63', 'R1 forwards: Hop Limit 64 → 63'),
-          bind: { eventKind: 'proto.decision', occurrence: 1 },
+          bind: { eventKind: 'proto.decision', occurrence: 2 },
           body: {
             zh: 'R1 将 [[field:ipv6.hopLimit]] 从 64 减到 63 并查路由表转发到 2001:db8:2::20。IPv6 首部没有校验和，所以不需要像 IPv4 那样重新计算校验和；TTL 语义被 Hop Limit 取代。',
             en: 'R1 decrements [[field:ipv6.hopLimit|Hop Limit]] from 64 to 63 and routes toward 2001:db8:2::20. IPv6 has no header checksum, so unlike IPv4 nothing is recomputed; Hop Limit replaces TTL semantics.',
@@ -183,7 +183,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'v6.reply', title: L('目的主机回送 Echo Reply', 'Destination returns Echo Reply'),
-          bind: { eventKind: 'app.recv', occurrence: 1 },
+          bind: { eventKind: 'app.send', occurrence: 8 },
           body: {
             zh: 'PC-B 收到 ICMPv6 Echo Request（Type 128），回送 Echo Reply（Type 129），经 R1 返回 PC-A。',
             en: 'PC-B receives ICMPv6 Echo Request (Type 128) and returns Echo Reply (Type 129) through R1 to PC-A.',

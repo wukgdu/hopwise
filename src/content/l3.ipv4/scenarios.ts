@@ -40,7 +40,7 @@ export const chapter: ChapterModule = {
       steps: [
         {
           id: 'ipv4.header', title: L('IPv4 固定首部 20 字节', '20-byte IPv4 fixed header'),
-          bind: { eventKind: 'app.send', occurrence: 1 },
+          bind: { eventKind: 'app.send', occurrence: 3 },
           body: {
             zh: 'IPv4 首部固定 20 字节：[[field:ipv4.version]]=4、[[field:ipv4.ihl]]=5（5×4=20 字节）、[[field:ipv4.dscp|DSCP]](6 位)+[[field:ipv4.ecn|ECN]](2 位) 对应原 ToS 字段、[[field:ipv4.totalLen]]、标识、标志与片偏移、[[field:ipv4.ttl]]、[[field:ipv4.proto]]、[[field:ipv4.checksum]]、源/目的地址。',
             en: 'The IPv4 fixed header is 20 bytes: [[field:ipv4.version|Version]]=4, [[field:ipv4.ihl|IHL]]=5 (5×4=20 bytes), [[field:ipv4.dscp|DSCP]](6 bits)+[[field:ipv4.ecn|ECN]](2 bits) split the former ToS field, [[field:ipv4.totalLen|Total Length]], Identification, Flags/Fragment Offset, [[field:ipv4.ttl|TTL]], [[field:ipv4.proto|Protocol]], [[field:ipv4.checksum|Header Checksum]], source and destination.',
@@ -51,7 +51,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'ipv4.first-hop', title: L('R1 查表并递减 TTL', 'R1 routes and decrements TTL'),
-          bind: { eventKind: 'proto.decision', occurrence: 1 },
+          bind: { eventKind: 'proto.decision', occurrence: 2 },
           body: {
             zh: 'R1 收到目的地址 10.0.2.2 的包，最长前缀匹配命中 10.0.2.0/24，下一跳 10.0.1.2。转发前 [[field:ipv4.ttl]] 从 64 减到 63，并重新计算 [[field:ipv4.checksum]]（首部校验和只覆盖 IPv4 首部，TTL 改变后必须重算）。',
             en: 'R1 receives a packet for 10.0.2.2; longest prefix match selects 10.0.2.0/24 with next hop 10.0.1.2. Before forwarding, [[field:ipv4.ttl|TTL]] drops from 64 to 63 and [[field:ipv4.checksum|Header Checksum]] is recomputed (the checksum covers only the IPv4 header, so TTL changes require recomputation).',
@@ -61,7 +61,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'ipv4.second-hop', title: L('R2 再次转发', 'R2 forwards again'),
-          bind: { eventKind: 'proto.decision', occurrence: 2 },
+          bind: { eventKind: 'proto.decision', occurrence: 3 },
           body: {
             zh: 'R2 命中直连路由 10.0.2.0/24，TTL 再减为 62，校验和再次重算，然后从 eth1 发往 PC-B。',
             en: 'R2 matches connected route 10.0.2.0/24, decrements TTL to 62, recomputes the checksum again and sends out eth1 to PC-B.',
@@ -71,7 +71,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'ipv4.recv', title: L('目的主机收到 Echo 请求', 'Destination receives Echo Request'),
-          bind: { eventKind: 'app.recv', occurrence: 1 },
+          bind: { eventKind: 'app.recv', occurrence: 7 },
           body: {
             zh: 'PC-B 发现 IPv4 目的地址是自己，交给本地 ICMP 处理并回送 Echo Reply。源/目的地址在转发过程中不变（无 NAT 时），变化的是 TTL 与首部校验和。',
             en: 'PC-B sees the destination address is local, hands the packet to ICMP and sends an Echo Reply. Source/destination addresses stay unchanged (without NAT); TTL and the header checksum are what change per hop.',
@@ -210,7 +210,7 @@ export const chapter: ChapterModule = {
       steps: [
         {
           id: 'frag.in', title: L('大报文进入路由器', 'Large packet enters router'),
-          bind: { eventKind: 'net.rx', occurrence: 1 },
+          bind: { eventKind: 'net.rx', occurrence: 3 },
           body: {
             zh: 'PC-A 发出 UDP 载荷，使 IPv4 总长度超过出口 MTU（当前 [[mtu:L2]]）。入接口 L1 MTU 1500 可正常接收；R1 转发前要比较出接口 MTU。',
             en: 'PC-A sends a UDP payload making the IPv4 total length exceed the egress MTU (currently [[mtu:L2]]). Ingress L1 (MTU 1500) accepts it; R1 must compare egress MTU before forwarding.',
@@ -220,7 +220,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'frag.split', title: L('按 8 字节倍数切分', 'Split in multiples of 8 bytes'),
-          bind: { eventKind: 'proto.decision', occurrence: 1 },
+          bind: { eventKind: 'proto.decision', occurrence: 2 },
           body: {
             zh: '当前出口 MTU=[[mtu:L2]]、首部 20 字节，最大分片载荷 = floor((MTU-20)/8)×8 = [[fragmax:L2]] 字节。第一个分片 [[field:ipv4.fragOffset]]=0 且 [[field:ipv4.flags]] MF=1；后续分片携带偏移（单位 8 字节）并清除 MF。DF=1 时禁止分片，会丢弃并回 ICMP 需分片错误。当前初始 TTL=[[param:ipv4.ttl]]；若 TTL 不足（首跳减为 0），报文会在路由器先因超时被丢弃，不进入分片。',
             en: 'With current egress MTU=[[mtu:L2]] and a 20-byte header, max fragment payload = floor((MTU-20)/8)×8 = [[fragmax:L2]] bytes. The first fragment has [[field:ipv4.fragOffset|fragment offset]]=0 and [[field:ipv4.flags|flags]] MF=1; later fragments carry offsets in 8-byte units and clear MF. With DF=1 fragmentation is forbidden: drop and send ICMP Fragmentation Needed. Current initial TTL=[[param:ipv4.ttl]]; if TTL is too low (decrements to 0 on the first hop), the router drops it for Time Exceeded before fragmentation.',
@@ -231,7 +231,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'frag.tx', title: L('各分片独立封装转发', 'Each fragment forwarded independently'),
-          bind: { eventKind: 'net.tx', occurrence: 1 },
+          bind: { eventKind: 'net.tx', occurrence: 6 },
           body: {
             zh: '每个分片都是独立 IP 数据报，有各自的 [[field:ipv4.totalLen]]、[[field:ipv4.checksum]]、MF 与偏移；真实切分时只有第一个分片携带 UDP 首部（8 字节）和开头数据，后续分片只携带剩余的 UDP 数据字节，不再包含传输层首部。重组只在最终目的主机进行。',
             en: 'Each fragment is an independent IP datagram with its own [[field:ipv4.totalLen|Total Length]], [[field:ipv4.checksum|checksum]], MF and offset; in the real split only the first fragment carries the UDP header (8 bytes) plus initial data, while later fragments carry only the remaining UDP data bytes without a transport header. Reassembly happens only at the final destination host.',

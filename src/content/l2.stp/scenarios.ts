@@ -60,17 +60,6 @@ export const chapter: ChapterModule = {
           drawer: 'tables',
         },
         {
-          id: 'stp.bpdu', title: L('配置 BPDU 字段', 'Configuration BPDU fields'),
-          bind: { eventKind: 'app.recv', occurrence: 1 },
-          body: {
-            zh: '根桥周期发送 [[term:stp.bpdu|配置 BPDU]]：固定 35 字节，包含 [[field:bpdu.rootId|Root ID]]、[[field:bpdu.rootPathCost|Root Path Cost]]、[[field:bpdu.bridgeId|Bridge ID]]、[[field:bpdu.portId|Port ID]] 以及 [[field:bpdu.messageAge|Message Age]]/[[field:bpdu.maxAge|Max Age]]/[[field:bpdu.helloTime|Hello Time]]/[[field:bpdu.forwardDelay|Forward Delay]]。计时器字段以 1/256 秒为单位。',
-            en: 'The root periodically sends a [[term:stp.bpdu|configuration BPDU]]: 35 bytes with [[field:bpdu.rootId|Root ID]], [[field:bpdu.rootPathCost|Root Path Cost]], [[field:bpdu.bridgeId|Bridge ID]], [[field:bpdu.portId|Port ID]], plus [[field:bpdu.messageAge|Message Age]]/[[field:bpdu.maxAge|Max Age]]/[[field:bpdu.helloTime|Hello Time]]/[[field:bpdu.forwardDelay|Forward Delay]]. Timer fields are in 1/256 s units.',
-          },
-          focus: [{ type: 'link', id: 'L12' }, { type: 'field', id: 'bpdu.rootId' }, { type: 'field', id: 'bpdu.helloTime' }, { type: 'field', id: 'bpdu.forwardDelay' }],
-          drawer: 'inspector',
-          notes: { zh: '出处：IEEE 802.1D；默认 Hello 2s、Max Age 20s、Forward Delay 15s。', en: 'Source: IEEE 802.1D; defaults Hello 2 s, Max Age 20 s, Forward Delay 15 s.' },
-        },
-        {
           id: 'stp.roles', title: L('端口角色：根端口与指定端口', 'Port roles: root and designated'),
           bind: { eventKind: 'proto.decision', occurrence: 4 },
           body: {
@@ -82,7 +71,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'stp.alternate', title: L('替代端口阻塞环路', 'Alternate port blocks the loop'),
-          bind: { eventKind: 'proto.decision', occurrence: 8 },
+          bind: { eventKind: 'proto.decision', occurrence: 9 },
           body: {
             zh: 'L23 两端中不是根端口的一端成为 Alternate 端口；RSTP 下状态为 Discarding（802.1D 为 Blocking），不转发用户帧，从而消除二层环路。',
             en: 'The end of L23 that is not a root port becomes an Alternate port; under RSTP its state is Discarding (Blocking in 802.1D), forwarding no user frames and thus breaking the L2 loop.',
@@ -91,8 +80,19 @@ export const chapter: ChapterModule = {
           drawer: 'tables',
         },
         {
+          id: 'stp.bpdu', title: L('配置 BPDU 字段', 'Configuration BPDU fields'),
+          bind: { eventKind: 'app.recv', occurrence: 1 },
+          body: {
+            zh: '根桥周期发送 [[term:stp.bpdu|配置 BPDU]]：固定 35 字节，包含 [[field:bpdu.rootId|Root ID]]、[[field:bpdu.rootPathCost|Root Path Cost]]、[[field:bpdu.bridgeId|Bridge ID]]、[[field:bpdu.portId|Port ID]] 以及 [[field:bpdu.messageAge|Message Age]]/[[field:bpdu.maxAge|Max Age]]/[[field:bpdu.helloTime|Hello Time]]/[[field:bpdu.forwardDelay|Forward Delay]]。计时器字段以 1/256 秒为单位。',
+            en: 'The root periodically sends a [[term:stp.bpdu|configuration BPDU]]: 35 bytes with [[field:bpdu.rootId|Root ID]], [[field:bpdu.rootPathCost|Root Path Cost]], [[field:bpdu.bridgeId|Bridge ID]], [[field:bpdu.portId|Port ID]], plus [[field:bpdu.messageAge|Message Age]]/[[field:bpdu.maxAge|Max Age]]/[[field:bpdu.helloTime|Hello Time]]/[[field:bpdu.forwardDelay|Forward Delay]]. Timer fields are in 1/256 s units.',
+          },
+          focus: [{ type: 'link', id: 'L12' }, { type: 'field', id: 'bpdu.rootId' }, { type: 'field', id: 'bpdu.helloTime' }, { type: 'field', id: 'bpdu.forwardDelay' }],
+          drawer: 'inspector',
+          notes: { zh: '出处：IEEE 802.1D；默认 Hello 2s、Max Age 20s、Forward Delay 15s。', en: 'Source: IEEE 802.1D; defaults Hello 2 s, Max Age 20 s, Forward Delay 15 s.' },
+        },
+        {
           id: 'stp.rstp-converge', title: L('RSTP 快速收敛', 'RSTP fast convergence'),
-          bind: { eventKind: 'proto.state', occurrence: 1 },
+          bind: { eventKind: 'proto.state', occurrence: 14 },
           body: {
             zh: '[[term:stp.rstp|RSTP]] 通过提议/同意机制让根端口和指定端口从 Discarding 经 Learning 到 Forwarding 快速迁移，不必等待两次 Forward Delay（各 15 秒）。',
             en: '[[term:stp.rstp|RSTP]] uses proposal/agreement so root/designated ports move from Discarding through Learning to Forwarding quickly, without waiting two Forward Delays (15 s each).',

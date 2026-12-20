@@ -150,7 +150,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'arp.gw-cache', title: L('缓存网关映射', 'Cache gateway mapping'),
-          bind: { eventKind: 'table.insert', occurrence: 2 },
+          bind: { eventKind: 'table.insert', occurrence: 6 },
           body: {
             zh: 'PC-A 缓存 10.0.0.1 → 00:11:00:00:00:01。R1 收到 ARP 请求后发现 TPA 是自己的接口地址，于是回应自己的 MAC。',
             en: 'PC-A caches 10.0.0.1 → 00:11:00:00:00:01. R1 sees TPA is its own interface address and replies with its MAC.',
@@ -160,7 +160,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'arp.gw-ping', title: L('逐跳转发开始', 'Hop-by-hop forwarding begins'),
-          bind: { eventKind: 'proto.decision', occurrence: 1 },
+          bind: { eventKind: 'proto.decision', occurrence: 4 },
           body: {
             zh: '拿到网关 MAC 后，PC-A 把 ICMP Echo 请求发给 R1；R1 再为下一跳 10.0.1.2 做 ARP 查找并转发。',
             en: 'With the gateway MAC, PC-A sends the ICMP Echo Request to R1; R1 then ARPs for 10.0.1.2 and forwards.',
