@@ -60,7 +60,7 @@
 - `bun run dev` 使用 `bun --bun x vite`（本环境无全局 `bunx`，等价于 `bunx --bun vite`）。
 - 单文件 HTML 使用 `scripts/build-single.ts` + Vite 内联插件 fallback（需求 §15.1 允许），不是 `bun build --compile --target=browser`；产物 `dist-single/index.html`。
 - 按后续要求**不再生成 Bun 可执行程序**：已移除 `build:exe` 脚本、`server.ts`、`gen-assets.ts`、`src/generated/` 与 `hopwise` 二进制；目前只保留静态站点与单文件 HTML 两个出口。
-- `bun test`（当前 69 项）、`bun run validate`（0 errors/0 warnings）、`bun run build` / `build:single` 均已通过（不再生成 Bun 可执行程序）。
+- `bun test`（当前 98 项）、`bun run validate`（0 errors/0 warnings）、`bun run build` / `build:single` 均已通过（不再生成 Bun 可执行程序）。
 - 过长时间线（TCP 2MSL 240s、OSPF Dead 40s、MAC 老化 300s）保留协议真实默认值，不篡改；通过步骤跳转/拖动/倍速观察。
 
 ## 6. 评审问题修复记录
@@ -71,3 +71,11 @@
 - **参数/故障下绑定稳健性**：`eventsForStep` 在破坏性故障导致目标事件不存在时回退到最后一个事件（不再落到 t=0）；校验器对每个 number min/max、select 每个选项、boolean true/false、每个故障单独运行并检查所有 step.bind 可解析；`arp.proxy` 关闭与 IPv4 TTL 超时产生明确的 `proto.decision`；正文支持 `[[param:id]]`/`[[mtu:link]]`/`[[fragmax:link]]` 动态取值（如 `fault.mtu400` 时 MTU=400、最大载荷=376）。
 - **状态/事件体积**：`state.packets` 保留在途包 + 最近 32 个包；字段静态双语元数据设为 non-enumerable（仍可直接访问，JSON 快照不重复）；事件 `data.packet` 改为 non-enumerable 引用 + `ev.packet` id（JSON 只留 id）；移除未使用的 `previousTimeline`。stp/lacp 终态 JSON 分别从约 1.46/2.82 MB 降至约 100/148 kB，events JSON 从约 3.18/5.77 MB 降至约 373/215 kB。
 - **低优先级细节**：README 场景总数/包体积/路由说明更新；`vite.config.ts` 设置 `chunkSizeWarningLimit: 600`（主包约 174 kB gzip / 537 kB raw）；全局快捷键忽略 `button/a/input/textarea/select/summary/contenteditable` 与修饰键，按钮上 Space 不再被播放拦截；移除 `validate.ts` 的 `ospf.neighbor` 特例并实现 `allScenarioRefs` 引用校验。
+- **第二轮复核补修（STP/BGP/长度校验/FCS/IPv4 分片/健壮性）**：
+  - STP 泛洪防护补齐未知单播分支并改为按 L2 复制显式携带 `floodVisited`，L3 转发不再继承；三交换机广播/未知单播环均在有限事件内终止，阻塞端口零转发与链式 SPF 成本测试保持通过。
+  - BGP 撤销链路确认从空候选触发：所有已存在 `bgp.adjRibOut` 行的邻居都会收到 Withdrawn Routes UPDATE 并清理表项，沿 R1→R2→R3 传播。
+  - OSPFv2 之前发送时 `stripMeta` 误删 `ospf.packetLen`，且 Hello 邻居列表未序列化；已按实际序列化字节计算 IPv4 totalLen/OSPF Packet Length/checksum，并在 Hello 载荷中写入 4 字节邻居 Router ID。OSPFv3 Hello 同样写入邻居 Router ID 并按实际字节计算长度/校验和。
+  - FCS 统一：BGP/RIP/VXLAN 在构建后写入 TCP/UDP 校验和、IPv6 在写入 ICMPv6 校验和及逐跳改写 Hop Limit/MAC 后均调用 `recomputeEthernetFcs`；VXLAN 外层 UDP 校验和改为覆盖完整序列化 UDP 数据报（含内层帧与载荷）。
+  - 修复 `makeEthFrame` 忽略外层 `payloadBytes` 以及 VLAN `taggedCopy`/`unitagCopy` 丢失 UDP 载荷的问题，保证 L2/VLAN 帧的 IPv4 totalLen、UDP length 与 FCS 一致。
+  - 全量 18 章 44 场景审计：Ethernet FCS、IPv4/IPv6/UDP/TCP/BGP/OSPF/OSPFv3 长度、IPv4/TCP/UDP/ICMP/ICMPv6/OSPF/OSPFv3 校验和、分片重组与 DF→ICMP 3/4 均无异常；`bun test` 98 项通过、`bun run validate` 0 errors/0 warnings。
+
