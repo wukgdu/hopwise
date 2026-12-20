@@ -1031,6 +1031,7 @@ table.data-table tr.row-remove td {
 .onboarding-badge {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   height: 22px;
   padding: 0 8px;
   border: 1px solid var(--primary);
@@ -1041,10 +1042,12 @@ table.data-table tr.row-remove td {
   flex: none;
 }
 
-.onboarding-slide-title {
+.onboarding-head .onboarding-slide-title {
   margin: 0;
   font-size: 16px;
   line-height: 22px;
+  display: flex;
+  align-items: center;
 }
 
 .onboarding-head-right {
