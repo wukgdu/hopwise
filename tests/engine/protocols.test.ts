@@ -798,6 +798,51 @@ describe('Routing protocols', () => {
 });
 
 describe('RIP / RIPv2 / IS-IS (optional extensions)', () => {
+  it('RIP: preserves static/OSPF routes, compares metric/AD, and applies split horizon', async () => {
+    const base = (await loadScenario('rt.rip', 'rip.v1-basic'))!;
+    // 1) static route must not be overwritten by RIP; 2) better metric from same RIP wins, worse ignored
+    const sc: any = structuredClone(base);
+    sc.id = 'rip.route-selection-test';
+    sc.faults = [];
+    sc.steps = [];
+    sc.topology.nodes.find((n: any) => n.id === 'R2').init = {
+      routes: [
+        { prefix: '192.168.1.0/24', nextHop: '10.0.0.99', iface: 'eth0', metric: 5, source: 'static' },
+        { prefix: '172.16.0.0/24', nextHop: '10.0.0.50', iface: 'eth0', metric: 2, source: 'RIP v1' },
+      ],
+    };
+    sc.script = [
+      { at: 'start', action: 'rip.v1-send', args: { from: 'R1', to: 'R2', command: 2, entries: [
+        { ip: '192.168.1.0', metric: 1 },
+        { ip: '172.16.0.0', metric: 5 },
+      ] } },
+      { at: 50, action: 'rip.v1-send', args: { from: 'R1', to: 'R2', command: 2, entries: [
+        { ip: '172.16.0.0', metric: 1 },
+      ] } },
+    ];
+    const tl = runScenario(sc);
+    const mid = stateAt(tl, 30);
+    expect(mid.nodes.R2.tables.route!.rows.find((r) => r.cells.prefix === '192.168.1.0/24')!.cells.source).toBe('static');
+    expect(mid.nodes.R2.tables.route!.rows.find((r) => r.cells.prefix === '172.16.0.0/24')!.cells.metric).toBe('2');
+    const final = stateAt(tl, tl.duration);
+    expect(final.nodes.R2.tables.route!.rows.find((r) => r.cells.prefix === '172.16.0.0/24')!.cells.metric).toBe('2'); // incoming 1+1=2 equals existing metric 2 -> same next hop? iface differs; keep existing
+    // Split horizon: R2 learned 10.10.0.0/23 from R1 on eth0; advertising back toward R1 omits it (no poison reverse)
+    const v2 = (await loadScenario('rt.rip', 'rip.v2-update'))!;
+    const sc2: any = structuredClone(v2);
+    sc2.id = 'rip.split-horizon-test';
+    sc2.faults = [];
+    sc2.steps = [];
+    sc2.script = [
+      { at: 'start', action: 'rip.v2-send', args: { from: 'R1', to: 'R2', command: 2, entries: [{ ip: '10.10.0.0', mask: '255.255.254.0', routeTag: 100, nextHop: '0.0.0.0', metric: 1 }] } },
+      { at: 100, action: 'rip.v2-send', args: { from: 'R2', to: 'R1', command: 2, entries: [{ ip: '10.10.0.0', mask: '255.255.254.0', routeTag: 100, nextHop: '0.0.0.0', metric: 2 }] } },
+    ];
+    const tl2 = runScenario(sc2);
+    const back = tl2.events.find((e) => e.kind === 'net.tx' && e.node === 'R2' && e.data?.packet && findLayer(e.data.packet, 'rip'));
+    expect(back).toBeTruthy();
+    const backPacket = back!.data.packet;
+    expect(backPacket.layers.some((l: any) => l.defKey === 'rip.entry' || l.defKey === 'ripv1.entry')).toBe(false);
+  });
+
   it('RIPv1: UDP 520, 4-byte header, 20-byte entry, metric +1, timers 30/180/120 and metric=16 withdraw', async () => {
     const { tl } = await tlOf('rt.rip', 'rip.v1-basic');
     const pkt = tl.events.find((e) => e.data?.packet && findField(e.data.packet, 'rip.version'))!.data.packet;

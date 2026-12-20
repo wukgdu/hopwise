@@ -98,7 +98,9 @@ export function buildRipPacket(sim: Sim, srcIp: string, dstIp: string, srcMac: s
   return packet;
 }
 
-function sendRipFrom(sim: Sim, fromNode: string, version: number, command: number, entries: RipEntryInput[], opts: { to?: string; iface?: string } = {}) {
+const RIP_ADMIN_DISTANCE = 120; // common vendor default; RFC 1058/2453 does not mandate an AD value
+
+function sendRipFrom(sim: Sim, fromNode: string, version: number, command: number, entries: RipEntryInput[], opts: { to?: string; iface?: string; poisonReverse?: boolean } = {}) {
   const iface = sim.iface(fromNode, opts.iface) ?? sim.node(fromNode).ifaces.find((i) => i.ip);
   if (!iface?.ip) return;
   const dstIp = version === 2 ? RIPv2_MCAST_IP : '255.255.255.255';
@@ -108,7 +110,25 @@ function sendRipFrom(sim: Sim, fromNode: string, version: number, command: numbe
     const side = link.a.node === fromNode ? link.a : link.b;
     const outIface = sim.iface(fromNode, side.iface);
     if (!outIface?.ip) continue;
-    const packet = buildRipPacket(sim, outIface.ip, dstIp, sim.macOf(fromNode, outIface.id), dstMac, version, command, entries);
+    let sendEntries = entries;
+    if (command === 2) {
+      // Split horizon: do not advertise a RIP route back out the interface it was learned from.
+      // With poison reverse, advertise it with metric 16 instead.
+      sendEntries = [];
+      for (const e of entries) {
+        if ((e.afi ?? 2) === 0xffff) { sendEntries.push(e); continue; }
+        const mask = version === 1 ? classfulMask(e.ip) : (e.mask && e.mask !== '0.0.0.0' ? e.mask : classfulMask(e.ip));
+        const prefix = normalizePrefix(`${e.ip}/${maskToPrefix(mask)}`);
+        const row = sim.state.nodes[fromNode]?.tables.route?.rows.find((r) => r.id === `route:${fromNode}:${prefix}`);
+        const learnedHere = !!row && !!row.cells.source?.startsWith('RIP') && row.cells.iface === outIface.id;
+        if (learnedHere) {
+          if (opts.poisonReverse) sendEntries.push({ ...e, metric: 16 });
+          continue;
+        }
+        sendEntries.push(e);
+      }
+    }
+    const packet = buildRipPacket(sim, outIface.ip, dstIp, sim.macOf(fromNode, outIface.id), dstMac, version, command, sendEntries);
     sim.emit('app.send', { node: fromNode, iface: outIface.id, packet: packet.id, data: { action: version === 1 ? 'ripv1.send' : 'ripv2.send', command, version } });
     sim.transmit({ packet, fromNode, iface: outIface.id, linkId: link.id, onArrive: (s, n, i) => dispatchFrame(s, n, i, packet) });
   }
@@ -138,12 +158,41 @@ function installRipRoute(sim: Sim, nodeId: string, ifaceId: string, srcIp: strin
     });
     return;
   }
+  const existing = table.rows.find((r) => r.id === id);
+  const outIfaceId = sim.iface(nodeId, ifaceId)?.id ?? ifaceId;
+  if (existing) {
+    const existingIsRip = !!existing.cells.source?.startsWith('RIP');
+    if (!existingIsRip) {
+      // RIP administrative distance (common vendor default 120) is worse than connected/static/OSPF.
+      sim.emit('proto.decision', {
+        node: nodeId,
+        data: {
+          kind: 'rip.update', version, prefix, nextHop, srcIp, iface: outIfaceId, receivedMetric: e.metric, installedMetric: Number(existing.cells.metric ?? 0), action: 'ignored',
+          note: L(`RIP v${version} 收到 ${prefix} 但已有更优来源 ${existing.cells.source}（管理距离 ${RIP_ADMIN_DISTANCE} 更差），不覆盖`, `RIP v${version} received ${prefix} but existing source ${existing.cells.source} is preferred (RIP administrative distance ${RIP_ADMIN_DISTANCE} is worse); do not overwrite`),
+          rfc: version === 1 ? 'RFC 1058 §3.4.2' : 'RFC 2453 §3.9.2',
+        },
+      });
+      return;
+    }
+    const existingMetric = Number(existing.cells.metric ?? 16);
+    const sameNextHop = existing.cells.nextHop === nextHop;
+    if (!sameNextHop && metric >= existingMetric) {
+      sim.emit('proto.decision', {
+        node: nodeId,
+        data: {
+          kind: 'rip.update', version, prefix, nextHop, srcIp, iface: outIfaceId, receivedMetric: e.metric, installedMetric: existingMetric, action: 'ignored',
+          note: L(`RIP v${version} 收到 ${prefix} metric=${metric}（来自不同下一跳），不比现有 metric=${existingMetric} 更优，保留原路由`, `RIP v${version} received ${prefix} metric=${metric} from a different next hop; not better than existing metric=${existingMetric}, keep old route`),
+          rfc: version === 1 ? 'RFC 1058 §3.4.2' : 'RFC 2453 §3.9.2',
+        },
+      });
+      return;
+    }
+  }
   const row: Row = {
     id,
-    cells: { prefix, nextHop, iface: sim.iface(nodeId, ifaceId)?.id ?? ifaceId, metric: String(metric), source: `RIP v${version}` },
+    cells: { prefix, nextHop, iface: outIfaceId, metric: String(metric), source: `RIP v${version}` },
     meta: { source: L(`RIP v${version}（来自 ${srcIp}）`, `RIP v${version} (from ${srcIp})`), rfc: version === 1 ? 'RFC 1058 §3.4.2' : 'RFC 2453 §3.9.2' },
   };
-  const existing = table.rows.find((r) => r.id === id);
   if (existing) sim.updateTableRow(nodeId, 'route', row, L(`RIP v${version} 更新路由 ${prefix} metric=${metric}`, `RIP v${version} update ${prefix} metric=${metric}`), version === 1 ? 'RFC 1058 §3.4.2' : 'RFC 2453 §3.9.2');
   else sim.emitTable(nodeId, 'route', row, L(`RIP v${version} 安装路由 ${prefix} metric=${metric}`, `RIP v${version} install ${prefix} metric=${metric}`), version === 1 ? 'RFC 1058 §3.4.2' : 'RFC 2453 §3.9.2');
   sim.emit('proto.decision', {
@@ -248,6 +297,6 @@ export const ripActions = {
         },
       });
     }
-    sendRipFrom(sim, from, 2, Number(args.command ?? 2), entries, { to: args.to ? String(args.to) : undefined, iface: args.iface ? String(args.iface) : undefined });
+    sendRipFrom(sim, from, 2, Number(args.command ?? 2), entries, { to: args.to ? String(args.to) : undefined, iface: args.iface ? String(args.iface) : undefined, poisonReverse: !!args.poisonReverse });
   },
 };
