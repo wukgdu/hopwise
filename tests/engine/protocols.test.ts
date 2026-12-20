@@ -567,6 +567,46 @@ describe('Routing protocols', () => {
     const notif = tl.events.find((e) => e.data?.packet && findField(e.data.packet, 'bgp.notif.errorCode') && findField(e.data.packet, 'bgp.notif.errorCode')!.field.value === 6);
     expect(notif).toBeTruthy();
   });
+
+  it('BGP withdrawal propagates downstream and removes Adj-RIB-Out entries', async () => {
+    const macFor = (ip: string) => `02:00:${ip.split('.').slice(1).map((x) => x.padStart(2, '0')).join(':')}:01`;
+    const router = (id: string, x: number, asn: number, rid: string, ifaces: Array<{ id: string; ip: string }>, peers: Array<{ peer: string; remoteAs: number }>) => ({
+      id, kind: 'router' as const, label: id, x, y: 200, asn, routerId: rid,
+      ifaces: ifaces.map((i) => ({ ...i, name: i.id, mac: macFor(i.ip), mask: '255.255.255.0', mtu: 1500 })),
+      init: { arp: peers.map((p) => ({ ip: p.peer, mac: macFor(p.peer) })), bgpPeers: peers },
+    });
+    const sc: any = {
+      id: 'bgp.withdraw-chain-test', chapter: 'rt.bgp',
+      title: { zh: 'BGP 撤销传播', en: 'BGP withdrawal propagation' },
+      summary: { zh: '测试', en: 'Test' }, difficulty: 'standard',
+      topology: {
+        nodes: [
+          router('R1', 100, 65001, '1.1.1.1', [{ id: 'eth0', ip: '10.0.0.1' }], [{ peer: '10.0.0.2', remoteAs: 65002 }]),
+          router('R2', 300, 65002, '2.2.2.2', [{ id: 'eth0', ip: '10.0.0.2' }, { id: 'eth1', ip: '10.0.1.1' }], [{ peer: '10.0.0.1', remoteAs: 65001 }, { peer: '10.0.1.2', remoteAs: 65003 }]),
+          router('R3', 500, 65003, '3.3.3.3', [{ id: 'eth0', ip: '10.0.1.2' }], [{ peer: '10.0.1.1', remoteAs: 65002 }]),
+        ],
+        links: [
+          { id: 'L12', a: { node: 'R1', iface: 'eth0' }, b: { node: 'R2', iface: 'eth0' }, delayMs: 10 },
+          { id: 'L23', a: { node: 'R2', iface: 'eth1' }, b: { node: 'R3', iface: 'eth0' }, delayMs: 10 },
+        ],
+      },
+      params: [], faults: [],
+      script: [
+        { at: 'start', action: 'bgp.session', args: {} },
+        { at: 200, action: 'bgp.update', args: { from: 'R1', to: 'R2', prefix: '203.0.113.0/24', nextHop: '10.0.0.1', asPath: [], localPref: 100, origin: 'IGP' } },
+        { at: 400, action: 'bgp.withdraw', args: { from: 'R1', to: 'R2', prefix: '203.0.113.0/24' } },
+      ],
+      steps: [], rfcRefs: ['RFC 4271 §9.2'],
+    };
+    const tl = runScenario(sc);
+    const final = stateAt(tl, tl.duration);
+    expect(final.nodes.R3.tables['bgp.locRib']?.rows.some((r) => r.cells.prefix === '203.0.113.0/24') ?? false).toBe(false);
+    expect(final.nodes.R3.tables['bgp.adjRibIn']?.rows.some((r) => r.cells.prefix === '203.0.113.0/24')).toBe(false);
+    expect(final.nodes.R2.tables['bgp.locRib']?.rows.some((r) => r.cells.prefix === '203.0.113.0/24') ?? false).toBe(false);
+    expect(final.nodes.R2.tables['bgp.adjRibOut']?.rows.some((r) => r.cells.prefix === '203.0.113.0/24') ?? false).toBe(false);
+    expect(tl.events.some((e) => e.kind === 'proto.decision' && e.node === 'R2' && e.data.kind === 'bgp.withdraw-advertise' && e.data.peer === '10.0.1.2')).toBe(true);
+    expect(tl.events.some((e) => e.kind === 'table.remove' && e.node === 'R2' && e.table?.kind === 'bgp.adjRibOut')).toBe(true);
+  });
 });
 
 describe('RIP / RIPv2 / IS-IS (optional extensions)', () => {

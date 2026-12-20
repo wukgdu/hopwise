@@ -445,6 +445,41 @@ function emitSelectionStep(sim: Sim, nodeId: string, prefix: string, rule: strin
   });
 }
 
+function withdrawBestPath(sim: Sim, nodeId: string, prefix: string): void {
+  const locTable = sim.table(nodeId, 'bgp.locRib');
+  const existing = locTable.rows.find((r) => r.cells.prefix === prefix);
+  const attrs: BgpAttrs = existing
+    ? { ...attrsFromRow(existing), prefix }
+    : {
+        prefix, peer: '', peerIp: '', remoteAs: localAs(sim, nodeId), neighborAs: 0,
+        ebgp: false, asPath: [], localPref: 100, origin: 0, nextHop: '',
+      };
+  if (existing) {
+    sim.removeTableRow(nodeId, 'bgp.locRib', existing.id, L(`没有可用候选路由，撤销 Loc-RIB 中 ${prefix}`, `No candidate routes; withdraw ${prefix} from Loc-RIB`), 'RFC 4271 §9.1.2');
+  }
+  const outTable = sim.table(nodeId, 'bgp.adjRibOut');
+  const outRows = outTable.rows.filter((r) => r.cells.prefix === prefix);
+  for (const row of outRows) {
+    const peerIp = row.cells.peer;
+    sim.removeTableRow(nodeId, 'bgp.adjRibOut', row.id, L(`撤销 ${prefix}：清理发往邻居 ${peerIp} 的 Adj-RIB-Out`, `Withdraw ${prefix}: remove Adj-RIB-Out entry for peer ${peerIp}`), 'RFC 4271 §9.2');
+    const peerNode = sim.nodeByIp(peerIp);
+    if (!peerNode) continue;
+    const peerRow = sim.table(nodeId, 'bgp.peer').rows.find((r) => r.cells.peer === peerIp);
+    if (peerRow && peerRow.cells.state !== 'Established') continue;
+    sim.emit('proto.decision', {
+      node: nodeId,
+      data: {
+        kind: 'bgp.withdraw-advertise',
+        prefix,
+        peer: peerIp,
+        note: L(`向邻居 ${peerIp} 发送 UPDATE 撤销 ${prefix}（Withdrawn Routes）`, `Send UPDATE withdrawing ${prefix} to peer ${peerIp} (Withdrawn Routes)`),
+        rfc: 'RFC 4271 §9.2 / §4.3',
+      },
+    });
+    sendBgpUpdate(sim, nodeId, peerNode.id, { ...attrs, prefix }, true);
+  }
+}
+
 export function selectBestPath(sim: Sim, nodeId: string, prefix: string, propagate = true): BgpAttrs | undefined {
   const table = sim.table(nodeId, 'bgp.adjRibIn');
   let candidates: Array<{ attrs: BgpAttrs; row: Row }> = table.rows
@@ -453,9 +488,7 @@ export function selectBestPath(sim: Sim, nodeId: string, prefix: string, propaga
   const ctx = { nodeId, prefix };
   void ctx;
   if (candidates.length === 0) {
-    const locTable = sim.table(nodeId, 'bgp.locRib');
-    const existing = locTable.rows.find((r) => r.cells.prefix === prefix);
-    if (existing) sim.removeTableRow(nodeId, 'bgp.locRib', existing.id, L(`没有可用候选路由，撤销 Loc-RIB 中 ${prefix}`, `No candidate routes; withdraw ${prefix} from Loc-RIB`), 'RFC 4271 §9.1.2');
+    withdrawBestPath(sim, nodeId, prefix);
     return undefined;
   }
   // eligibility: AS loop & resolvable NEXT_HOP (RFC 4271 §9.1.2)
@@ -481,7 +514,10 @@ export function selectBestPath(sim: Sim, nodeId: string, prefix: string, propaga
   }
   void asLoop;
   candidates = filtered;
-  if (candidates.length === 0) return undefined;
+  if (candidates.length === 0) {
+    withdrawBestPath(sim, nodeId, prefix);
+    return undefined;
+  }
   const ruleSteps: Array<{
     rule: string; zh: string; en: string; rfc: string;
     better: (a: BgpAttrs, b: BgpAttrs) => number; // negative if a better
