@@ -551,10 +551,19 @@ export function selectBestPath(sim: Sim, nodeId: string, prefix: string, propaga
   const filtered: typeof candidates = [];
   const localAsNum = localAs(sim, nodeId);
   const elimEligibility: Array<{ id: string; reason: Localized }> = [];
+  const myBgpId = routerBgpId(sim, nodeId);
+  const myClusterId = String(sim.param('bgp.clusterId', myBgpId));
+  const isRr = isRouteReflector(sim, nodeId);
   for (const c of candidates) {
     if (c.attrs.asPath.includes(localAsNum)) {
       elimEligibility.push({ id: c.attrs.peerIp, reason: L(`AS_PATH 包含本地 AS ${localAsNum}（AS 环路）`, `AS_PATH contains local AS ${localAsNum} (AS loop)`) });
       sim.removeTableRow(nodeId, 'bgp.adjRibIn', c.row.id, L(`AS 环路，从候选排除`, `Excluded from decision: AS loop`), 'RFC 4271 §9.1.2');
+      continue;
+    }
+    // RFC 4456 §8: a route reflector ignores routes whose CLUSTER_LIST already contains its local Cluster ID.
+    if (isRr && c.attrs.clusterList?.includes(myClusterId)) {
+      elimEligibility.push({ id: c.attrs.peerIp, reason: L(`CLUSTER_LIST 包含本地 Cluster ID ${myClusterId}（反射环路）`, `CLUSTER_LIST contains local Cluster ID ${myClusterId} (reflection loop)`) });
+      sim.removeTableRow(nodeId, 'bgp.adjRibIn', c.row.id, L(`CLUSTER_LIST 环路，从候选排除`, `Excluded from decision: CLUSTER_LIST loop`), 'RFC 4456 §8');
       continue;
     }
     // NEXT_HOP resolvability: be lenient for seeded/teaching routes whose nextHop is a peer address in another AS; only reject 0.0.0.0
@@ -593,7 +602,6 @@ export function selectBestPath(sim: Sim, nodeId: string, prefix: string, propaga
     {
       rule: 'med', zh: '同邻居 AS 时最小 MED（缺失视为 0）', en: 'Lowest MED among routes from same neighboring AS (missing = 0)', rfc: 'RFC 4271 §9.1.2.2 c',
       better: (a, b) => (a.med ?? 0) - (b.med ?? 0),
-      skip: (list) => new Set(list.map((x) => x.neighborAs ?? x.asPath[0] ?? 0)).size > 1,
     },
     {
       rule: 'ebgp-over-ibgp', zh: '优先 eBGP 而非 iBGP', en: 'Prefer eBGP over iBGP', rfc: 'RFC 4271 §9.1.2.2 d',
@@ -620,6 +628,33 @@ export function selectBestPath(sim: Sim, nodeId: string, prefix: string, propaga
     if (step.skip && step.skip(attrsList)) {
       emitSelectionStep(sim, nodeId, prefix, step.rule, `${step.zh}（跳过：邻居 AS 不同，MED 不可比）`, `${step.en} (skipped: different neighboring AS, MED not comparable)`, step.rfc, attrsList, [], prevIds);
       prevIds = candidates.map((c) => c.attrs.peerIp);
+      continue;
+    }
+    if (step.rule === 'med') {
+      // RFC 4271 §9.1.2.2 c: compare MED only within the same neighboring AS group.
+      const groups = new Map<number, typeof candidates>();
+      for (const c of candidates) {
+        const asn = c.attrs.neighborAs ?? c.attrs.asPath[0] ?? 0;
+        const list = groups.get(asn) ?? [];
+        list.push(c);
+        groups.set(asn, list);
+      }
+      const kept: typeof candidates = [];
+      const eliminated: Array<{ id: string; reason: Localized }> = [];
+      for (const list of groups.values()) {
+        const best = list.reduce((a, b) => ((b.attrs.med ?? 0) < (a.attrs.med ?? 0) ? b : a));
+        for (const c of list) {
+          if ((c.attrs.med ?? 0) === (best.attrs.med ?? 0)) kept.push(c);
+          else eliminated.push({
+            id: c.attrs.peerIp,
+            reason: L(`在同一相邻 AS 内 MED 高于 ${best.attrs.peerIp}`, `Higher MED than ${best.attrs.peerIp} within same neighboring AS`),
+          });
+        }
+      }
+      if (eliminated.length > 0) decidedBy = step.zh.split('（')[0];
+      candidates = kept;
+      emitSelectionStep(sim, nodeId, prefix, step.rule, step.zh, step.en, step.rfc, kept.map((x) => x.attrs), eliminated, prevIds);
+      prevIds = kept.map((x) => x.attrs.peerIp);
       continue;
     }
     const best = candidates.reduce((best, cur) => step.better(cur.attrs, best.attrs) < 0 ? cur : best);
@@ -683,6 +718,7 @@ function advertiseBestPath(sim: Sim, nodeId: string, prefix: string, attrs: BgpA
     if (ebgpPeer && attrs.asPath.includes(remoteAs)) continue;
     // iBGP split horizon / route reflection
     if (!ebgpPeer && attrs.learnedFromEbgp === false) {
+      if (rr && attrs.clusterList?.includes(clusterId)) continue;
       if (!rr) {
         sim.emit('proto.decision', {
           node: nodeId,
@@ -828,6 +864,8 @@ export const bgpActions = {
           nextHop: String(r.nextHop ?? '0.0.0.0'),
           igpCost: r.igpCost !== undefined ? Number(r.igpCost) : undefined,
           bgpId: r.bgpId,
+          originatorId: r.originatorId,
+          clusterList: Array.isArray(r.clusterList) ? r.clusterList.map(String) : undefined,
           communities: r.communities,
         });
       });

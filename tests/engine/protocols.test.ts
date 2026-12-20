@@ -633,6 +633,41 @@ describe('Routing protocols', () => {
     expect(final.meta?.attrs?.peerIp).toBe('10.0.0.5');
   });
 
+  it('BGP route reflection rejects CLUSTER_LIST loops and compares MED per neighbor AS group', async () => {
+    const makeSc = (script: any[]) => ({
+      id: 'bgp.med-cluster-test', chapter: 'rt.bgp',
+      title: { zh: '测试', en: 'Test' }, summary: { zh: '测试', en: 'Test' }, difficulty: 'standard',
+      topology: {
+        nodes: [{ id: 'R1', kind: 'router', label: 'R1', x: 0, y: 0, asn: 65000, routerId: '1.1.1.1', ifaces: [{ id: 'eth0', name: 'eth0', mac: '00:01:00:00:00:01', ip: '10.0.0.1', mask: '255.255.255.0', mtu: 1500 }] }],
+        links: [],
+      },
+      params: [{ id: 'bgp.routeReflector', label: { zh: 'RR', en: 'RR' }, kind: 'select', options: [{ value: 'R1', label: { zh: 'R1', en: 'R1' } }], default: 'R1', affects: { zh: 'RR', en: 'RR' } }], faults: [], script, steps: [], rfcRefs: ['RFC 4271 §9.1.2.2', 'RFC 4456 §8'],
+    });
+    // CLUSTER_LIST loop: RR R1 with clusterId 1.1.1.1 ignores route already carrying its cluster ID
+    const loopTl = runScenario(makeSc([
+      { at: 'start', action: 'bgp.seed', args: { router: 'R1', prefix: '203.0.113.0/24', routes: [{ peerIp: '10.0.0.2', remoteAs: 65001, neighborAs: 65001, ebgp: false, asPath: [65001], localPref: 100, med: 1, origin: 'IGP', nextHop: '10.0.0.2', bgpId: '2.2.2.2', clusterList: ['1.1.1.1'] }] } },
+      { at: 50, action: 'bgp.select', args: { router: 'R1', prefix: '203.0.113.0/24' } },
+    ]) as any);
+    const loopSimState = stateAt(loopTl, loopTl.duration);
+    expect(loopSimState.nodes.R1.tables['bgp.locRib']?.rows ?? []).toHaveLength(0);
+    expect(loopTl.events.some((e) => e.kind === 'proto.decision' && e.data.kind === 'bgp.best-path-step' && e.data.rule === 'eligibility' && e.data.eliminated?.some((x: any) => x.id === '10.0.0.2'))).toBe(true);
+    // MED is compared only within same neighboring AS: AS65001 med20 loses to med10, AS65002 med5 is not eliminated at MED step
+    const medTl = runScenario(makeSc([
+      { at: 'start', action: 'bgp.seed', args: { router: 'R1', prefix: '203.0.113.0/24', routes: [
+        { peerIp: '10.0.0.2', remoteAs: 65001, neighborAs: 65001, ebgp: true, asPath: [65001], localPref: 100, med: 20, origin: 'IGP', nextHop: '10.0.0.2', igpCost: 5, bgpId: '2.2.2.2' },
+        { peerIp: '10.0.0.3', remoteAs: 65001, neighborAs: 65001, ebgp: true, asPath: [65001], localPref: 100, med: 10, origin: 'IGP', nextHop: '10.0.0.3', igpCost: 5, bgpId: '3.3.3.3' },
+        { peerIp: '10.0.0.4', remoteAs: 65002, neighborAs: 65002, ebgp: true, asPath: [65002], localPref: 100, med: 5, origin: 'IGP', nextHop: '10.0.0.4', igpCost: 5, bgpId: '4.4.4.4' },
+      ] } },
+      { at: 50, action: 'bgp.select', args: { router: 'R1', prefix: '203.0.113.0/24' } },
+    ]) as any);
+    const medStep = medTl.events.find((e) => e.kind === 'proto.decision' && e.data.kind === 'bgp.best-path-step' && e.data.rule === 'med');
+    expect(medStep).toBeTruthy();
+    expect(medStep!.data.eliminated.map((x: any) => x.id)).toContain('10.0.0.2');
+    expect(medStep!.data.eliminated.map((x: any) => x.id)).not.toContain('10.0.0.4');
+    expect(medStep!.data.remaining).toContain('10.0.0.3');
+    expect(medStep!.data.remaining).toContain('10.0.0.4');
+  });
+
   it('BGP IBGP split horizon blocks re-advertisement; RR reflects with originator/cluster', async () => {
     const split = await tlOf('rt.bgp', 'bgp.ibgp-split');
     expect(split.tl.events.some((e) => e.kind === 'proto.decision' && e.data.kind === 'bgp.advertise-blocked' && e.data.peer === '10.0.2.2')).toBe(true);
