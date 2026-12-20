@@ -42,6 +42,21 @@ describe('timeline folding, snapshots and seek', () => {
     expect(JSON.stringify(a)).toBe(snapshot);
   });
 
+  it('bounds retained packet history and keeps event packet references non-enumerable', async () => {
+    const s = (await loadScenario('l2.stp', 'stp.root-election'))!;
+    const tl = runScenario(s);
+    const st = stateAt(tl, tl.duration);
+    expect(Object.keys(st.packets).length).toBeLessThanOrEqual(32);
+    const withPkt = tl.events.find((e) => e.data?.packet)!;
+    expect(withPkt.data.packet.id).toBeTruthy();
+    const serialized = JSON.stringify(tl.events);
+    expect(serialized.includes('"fields"')).toBe(false);
+    expect(serialized.includes('"layers"')).toBe(false);
+    const field = withPkt.data.packet.layers[1].fields[0];
+    expect(field.name.zh.length).toBeGreaterThan(0);
+    expect(JSON.stringify(field)).not.toContain('"desc"');
+  });
+
   it('stateAt interpolates in-flight packet progress', async () => {
     const s = (await loadScenario('l3.arp', 'arp.request-reply'))!;
     const tl = runScenario(s);

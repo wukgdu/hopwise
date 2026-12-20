@@ -155,5 +155,5 @@ hopwise/
 
 - **单文件 HTML**：需求给出的 `bun build --compile --target=browser ./dist/index.html --outdir=dist-single` 不适用于浏览器单文件产物；按 §15.1 允许的 fallback 采用 Vite 内联插件方案（`scripts/build-single.ts` + `vite.config.ts` 的 `hopwise-single-inline`，同时 `inlineDynamicImports`/关闭 CSS 拆分），产出 `dist-single/index.html`，已实测可生成。
 - **路由**：采用 hash 路由 `#/<chapter>/<scenario>`（静态托管/单文件双击打开均可用），启动/切换场景同步 URL；`/chapter/scenario` 路径在可执行服务器下也回退到 `index.html`。
-- **可选/暂未做**：时间线对比开关（内部保留 `previousTimeline` 引用但未做对比 UI，§19 建议 M7 可选）；PNG/PDF 导出（§19 建议不做）；参数持久化（按 §19 建议只持久化语言/主题）；不内联字体；无后端；真实 pcap/hex 导入不做（§2.2 Out of Scope）。
+- **可选/暂未做**：时间线对比开关（§19 建议 M7 可选，已移除未使用的 `previousTimeline` 缓存）；PNG/PDF 导出（§19 建议不做）；参数持久化（按 §19 建议只持久化语言/主题）；不内联字体；无后端；真实 pcap/hex 导入不做（§2.2 Out of Scope）。
 - **性能**：首屏内容分章懒加载，主包约 146KB gzip，单章场景 chunk 约 2–10KB gzip；`stateAt` 每 50 事件快照缓存；舞台只使用 SVG 与 transform/opacity。场景时长可能因协议真实定时器较长（TCP 2MSL 240s、OSPF Dead 40s、MAC 老化 300s），可用步骤跳转/拖动/倍速；不为此篡改协议默认值。

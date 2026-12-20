@@ -39,6 +39,26 @@ function ensureMachine(node: Node, data: any, t: number, eventId: string): State
   return node.machines[key];
 }
 
+
+const PACKET_HISTORY_LIMIT = 32;
+
+function prunePackets(packets: Record<string, import('./types.ts').PacketState>, _now: number): Record<string, import('./types.ts').PacketState> {
+  const entries = Object.entries(packets);
+  if (entries.length <= PACKET_HISTORY_LIMIT) return packets;
+  const keep = new Set<string>();
+  for (const [id, p] of entries) if (p.status === 'in-flight') keep.add(id);
+  const others = entries
+    .filter(([, p]) => p.status !== 'in-flight')
+    .sort((a, b) => (b[1].txT - a[1].txT) || a[0].localeCompare(b[0]));
+  for (const [id] of others) {
+    if (keep.size >= PACKET_HISTORY_LIMIT) break;
+    keep.add(id);
+  }
+  if (keep.size === entries.length) return packets;
+  const next: Record<string, import('./types.ts').PacketState> = {};
+  for (const [id, p] of entries) if (keep.has(id)) next[id] = p;
+  return next;
+}
 /** Apply a single event to a (mutable) state. */
 export function applyEvent(state: SimState, ev: SimEvent): void {
   const d = ev.data ?? {};
@@ -389,6 +409,8 @@ function applyEventPersistent(prev: SimState, ev: SimEvent): SimState {
     default:
       break;
   }
+  const pruned = prunePackets(state.packets, ev.t);
+  if (pruned !== state.packets) state = { ...state, packets: pruned };
   return state;
 }
 

@@ -279,6 +279,40 @@ export interface LayerSpec {
   computed?: Record<string, number | string>;
 }
 
+function makeField(fd: FieldDef, value: number | string, computed: boolean): Field {
+  const field: Field = {
+    id: fd.id,
+    bits: fd.bits,
+    value,
+    display: formatFieldValue(fd, value),
+    ...(computed ? { computed: true } : {}),
+  } as Field;
+  // Static bilingual metadata is shared from defs; keep it accessible but non-enumerable so
+  // state/timeline JSON snapshots don't duplicate the same descriptions per packet field.
+  Object.defineProperties(field, {
+    name: { value: fd.name, enumerable: false, configurable: true },
+    desc: { value: fd.desc, enumerable: false, configurable: true },
+    rfc: { value: fd.rfc, enumerable: false, configurable: true },
+  });
+  return field;
+}
+
+function cloneField(f: Field): Field {
+  const out: Field = {
+    id: f.id,
+    bits: f.bits,
+    value: f.value,
+    display: f.display,
+    ...(f.computed ? { computed: true } : {}),
+  } as Field;
+  Object.defineProperties(out, {
+    name: { value: f.name, enumerable: false, configurable: true },
+    desc: { value: f.desc, enumerable: false, configurable: true },
+    rfc: { value: f.rfc, enumerable: false, configurable: true },
+  });
+  return out;
+}
+
 export function buildPacket(id: string, specs: LayerSpec[]): Packet {
   if (specs.length === 0) return { id, layers: [] };
   const layers: Layer[] = [];
@@ -326,16 +360,7 @@ export function buildPacket(id: string, specs: LayerSpec[]): Packet {
     const fields: Field[] = def.fields.map((fd) => {
       const value = fd.id in values ? values[fd.id] : defaultValueFor(fd);
       const isComputed = !!fd.computed || fd.id in (spec.computed ?? {});
-      return {
-        id: fd.id,
-        name: fd.name,
-        bits: fd.bits,
-        value,
-        display: formatFieldValue(fd, value),
-        desc: fd.desc,
-        rfc: fd.rfc,
-        ...(isComputed ? { computed: true } : {}),
-      };
+      return makeField(fd, value, isComputed);
     });
     const innerPayloadBits = payloadLayer
       ? payloadLayer.bitLength
@@ -410,7 +435,7 @@ export function recomputeEthernetFcs(packet: Packet): void {
 export function clonePacket(packet: Packet, newId?: string): Packet {
   const cloneLayer = (l: Layer): Layer => ({
     ...l,
-    fields: l.fields.map((f) => ({ ...f })),
+    fields: l.fields.map(cloneField),
     payload: l.payload ? cloneLayer(l.payload) : null,
     payloadBytes: l.payloadBytes ? [...l.payloadBytes] : undefined,
   });

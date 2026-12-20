@@ -43,7 +43,6 @@ export const [loading, setLoading] = createSignal(true);
 export const [chapterId, setChapterId] = createSignal<ChapterId | undefined>();
 export const [scenario, setScenario] = createSignal<Scenario | undefined>();
 export const [timeline, setTimeline] = createSignal<Timeline | undefined>();
-export const [previousTimeline, setPreviousTimeline] = createSignal<Timeline | undefined>();
 export const [paramValues, setParamValues] = createSignal<Record<string, number | string | boolean>>({});
 export const [faultValues, setFaultValues] = createSignal<Record<string, boolean>>({});
 export const [time, setTimeSignal] = createSignal(0);
@@ -282,11 +281,9 @@ export function resetPlayerForTimeline(): void {
 export function rerun(): void {
   const sc = scenario();
   if (!sc) return;
-  const prev = timeline();
   const prevTime = time();
   const wasPlaying = playing();
   const tl = runScenario(sc, { params: { ...paramValues() }, faultOverrides: { ...faultValues() } });
-  setPreviousTimeline(prev);
   setTimeline(tl);
   flush();
   // Keep the current playback position when parameters/faults are re-run.
@@ -345,7 +342,6 @@ export async function selectScenarioById(chapter: ChapterId, scenarioId: string 
     setDrawerCollapsed(false);
     const tl = runScenario(sc);
     setTimeline(tl);
-    setPreviousTimeline(undefined);
     flush();
     resetPlayerForTimeline();
     if (updateRoute && typeof location !== 'undefined') {

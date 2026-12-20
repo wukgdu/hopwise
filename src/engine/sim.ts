@@ -182,6 +182,16 @@ export class Sim {
       item.fn();
     }
     this.events.sort((a, b) => (a.t - b.t) || Number(a.id.slice(1)) - Number(b.id.slice(1)));
+    // Keep the packet object accessible as an in-memory reference, but non-enumerable so
+    // serialized timelines/events store only the packet id instead of duplicating every layer.
+    for (const ev of this.events) {
+      const d: any = ev.data;
+      if (d && typeof d === 'object' && d.packet && typeof d.packet === 'object') {
+        const pkt = d.packet;
+        Object.defineProperty(d, 'packet', { value: pkt, enumerable: false, configurable: true, writable: true });
+        if (!ev.packet && pkt.id) ev.packet = pkt.id;
+      }
+    }
     const duration = this.events.reduce((m, e) => Math.max(m, e.t), 0);
     const tl: TimelineWithInitial = {
       events: this.events,
