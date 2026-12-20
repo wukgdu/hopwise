@@ -2,7 +2,8 @@ import { describe, expect, it } from 'bun:test';
 import { loadScenario } from '../../src/content/catalog.ts';
 import { Sim, runScenario } from '../../src/engine/sim.ts';
 import { stateAt, eventsForStep } from '../../src/engine/timeline.ts';
-import { findField, findLayer, layerFields, packetContentBytes, serializeFields } from '../../src/engine/packet.ts';
+import { buildPacket, findField, findLayer, layerFields, packetContentBytes, serializeFields } from '../../src/engine/packet.ts';
+import { fragmentIPv4Packet } from '../../src/engine/protocols/ipv4.ts';
 import { VXLAN_OVERHEAD } from '../../src/engine/protocols/vxlan.ts';
 
 async function tlOf(chapter: any, id: string, opts: any = {}) {
@@ -222,6 +223,29 @@ describe('ARP / IPv4 / ICMP / IPv6 / DHCP / UDP', () => {
     expect(reassembled).toBeTruthy();
     expect(findLayer(reassembled, 'udp', 0)!.payloadBytes!.length).toBe(1260);
     expect(findLayer(reassembled, 'ipv4', 0)!.bitLength).toBe((20 + 8 + 1260) * 8);
+  });
+
+  it('IPv4 DF with packet larger than MTU drops and returns ICMP Fragmentation Needed 3/4 with MTU', async () => {
+    const base = (await loadScenario('l3.ipv4', 'ipv4.fragment'))!;
+    const sim = new Sim(base);
+    sim.run();
+    const before = sim.events.length;
+    const srcIp = '10.0.0.2';
+    const pkt = buildPacket('df-test', [
+      { defKey: 'ethernet', values: { 'eth.dst': '00:11:00:00:00:01', 'eth.src': '00:aa:00:00:00:01', 'eth.type': 0x0800 } },
+      { defKey: 'ipv4', values: { 'ipv4.version': 4, 'ipv4.ihl': 5, 'ipv4.totalLen': 628, 'ipv4.id': 77, 'ipv4.flags': 2, 'ipv4.fragOffset': 0, 'ipv4.ttl': 30, 'ipv4.proto': 17, 'ipv4.src': srcIp, 'ipv4.dst': '10.0.2.2' } },
+      { defKey: 'udp', values: { 'udp.srcPort': 50000, 'udp.dstPort': 9, 'udp.length': 608, 'udp.checksum': 0 }, payloadBytes: new Array(600).fill(0x41) },
+    ]);
+    const frags = fragmentIPv4Packet(sim, pkt, 600, 'R1');
+    expect(frags).toEqual([]);
+    const drop = sim.events.slice(before).find((e) => e.kind === 'net.drop' && e.data?.reason === 'mtu-df');
+    expect(drop).toBeTruthy();
+    const icmpEv = sim.events.slice(before).find((e) => e.data?.packet && findField(e.data.packet, 'icmp.type')?.field.value === 3);
+    expect(icmpEv).toBeTruthy();
+    const icmp = icmpEv!.data.packet;
+    expect(findField(icmp, 'icmp.code')!.field.value).toBe(4);
+    expect(findField(icmp, 'icmp.rest')!.field.value).toBe(600);
+    expect(findField(icmp, 'ipv4.dst')!.field.value).toBe(srcIp);
   });
 
   it('ICMP: ping Echo 8/0, traceroute Time Exceeded 11, unreachable Type 3', async () => {

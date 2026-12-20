@@ -62,8 +62,11 @@ export function handleIcmpFrame(sim: Sim, nodeId: string, ifaceId: string, packe
   sim.emit('app.recv', { node: nodeId, iface: ifaceId, packet: packet.id, data: { action: 'icmp.other', type, code } });
 }
 
-export function sendIcmpError(sim: Sim, nodeId: string, dstIp: string, type: number, code: number, original?: Packet): void {
+export function sendIcmpError(sim: Sim, nodeId: string, dstIp: string, type: number, code: number, original?: Packet, nextHopMtu?: number): void {
   const payload = original ? [0, 0, 0, 0] : [];
+  // RFC 1191 §4: for Destination Unreachable / Fragmentation Needed (type 3 code 4), the low 16 bits
+  // of the normally-unused Rest field carry the Next-Hop MTU.
+  const rest = nextHopMtu !== undefined ? (nextHopMtu & 0xffff) : 0;
   sendIPv4L3(sim, {
     fromNode: nodeId,
     dstIp,
@@ -71,7 +74,7 @@ export function sendIcmpError(sim: Sim, nodeId: string, dstIp: string, type: num
     ttl: Number(sim.param('ipv4.ttl', 64)),
     inner: [{
       defKey: 'icmp',
-      values: { 'icmp.type': type, 'icmp.code': code, 'icmp.rest': 0 },
+      values: { 'icmp.type': type, 'icmp.code': code, 'icmp.rest': rest },
       payloadBytes: payload,
     }],
     origin: nodeId,

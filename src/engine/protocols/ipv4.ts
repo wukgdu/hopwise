@@ -316,6 +316,10 @@ export function fragmentIPv4Packet(sim: Sim, packet: Packet, mtu: number, nodeId
   const df = (flags & 2) !== 0;
   if (df) {
     sim.emit('net.drop', { node: nodeId, packet: packet.id, data: { packetId: packet.id, reason: 'mtu-df', mtu, totalLen } });
+    if (sim.param('icmp.enabled', true) !== false) {
+      const src = String(fields['ipv4.src'] ?? '');
+      if (src) sendIcmpError(sim, nodeId, src, 3, 4, packet, mtu);
+    }
     return [];
   }
   const headerLen = Number(fields['ipv4.ihl']) * 4 || 20;
