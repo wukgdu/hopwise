@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { loadScenario } from '../../src/content/catalog.ts';
 import { Sim, runScenario } from '../../src/engine/sim.ts';
 import { stateAt, eventsForStep } from '../../src/engine/timeline.ts';
-import { buildPacket, findField, findLayer, layerFields, packetContentBytes, serializeFields, crc32, verifyTransportChecksum } from '../../src/engine/packet.ts';
+import { buildPacket, findField, findLayer, layerFields, packetContentBytes, serializeFields, crc32, verifyTransportChecksum, checksum16, parseIPv6 } from '../../src/engine/packet.ts';
 import { fragmentIPv4Packet, handleIpv4Frame } from '../../src/engine/protocols/ipv4.ts';
 import { handleUdpFrame } from '../../src/engine/protocols/udp.ts';
 import { setField } from '../../src/engine/packet.ts';
@@ -634,6 +634,31 @@ describe('Routing protocols', () => {
     expect(elections[1].data.winner).toBe('2.2.2.2'); // R1 priority raised to 200, no preemption
   });
 
+  it('OSPF packets derive Packet Length/checksum from serialized bytes and Hello carries neighbor Router IDs', async () => {
+    const { tl } = await tlOf('rt.ospf', 'ospf.neighbor');
+    const seen = new Set<string>();
+    let neighborHellos = 0;
+    for (const ev of tl.events) {
+      const p = ev.data?.packet;
+      if (!p || seen.has(p.id)) continue;
+      seen.add(p.id);
+      const ospf = findLayer(p, 'ospf', 0);
+      if (!ospf) continue;
+      const bytes = packetContentBytes(ospf);
+      expect(Number(layerFields(ospf)['ospf.packetLen'])).toBe(bytes.length);
+      expect(checksum16(bytes)).toBe(0);
+      const ip = findLayer(p, 'ipv4', 0)!;
+      expect(Number(layerFields(ip)['ipv4.totalLen'])).toBe(packetContentBytes(ip).length);
+      if (Number(layerFields(ospf)['ospf.type']) === 1 && ospf.payloadBytes?.length) {
+        neighborHellos++;
+        expect(bytes.length).toBe(48);
+        expect(ospf.payloadBytes).toHaveLength(4);
+        expect(ospf.payloadBytes).toEqual(Array(4).fill(Number(ospf.payloadBytes[0])));
+      }
+    }
+    expect(neighborHellos).toBeGreaterThan(0);
+  });
+
   it('OSPF LSA flooding, SPF route installation and convergence withdrawal', async () => {
     const { tl } = await tlOf('rt.ospf', 'ospf.flood-spf');
     const lsdb = stateAt(tl, tl.duration).nodes.R2.tables['ospf.lsdb']!.rows;
@@ -725,6 +750,45 @@ describe('Routing protocols', () => {
     // R2's outgoing interface toward R1 has cost 100; R1's outbound cost is 10.
     expect(final.nodes.R2.tables.route!.rows.find((r) => r.cells.prefix === '10.0.1.0/24')!.cells.metric).toBe('100');
     expect(final.nodes.R1.tables.route!.rows.find((r) => r.cells.prefix === '10.0.2.0/24')!.cells.metric).toBe('10');
+  });
+
+  it('OSPFv3 packets derive Packet Length/checksum from serialized bytes and Hello carries neighbor Router IDs', async () => {
+    const { tl } = await tlOf('rt.ospfv3', 'ospf.v3-neighbor');
+    const v6Bytes = (ip: string) => {
+      const v = parseIPv6(ip);
+      const out: number[] = [];
+      for (let i = 15; i >= 0; i--) out.push(Number((v >> BigInt(i * 8)) & 0xffn));
+      return out;
+    };
+    const seen = new Set<string>();
+    let neighborHellos = 0;
+    for (const ev of tl.events) {
+      const p = ev.data?.packet;
+      if (!p || seen.has(p.id)) continue;
+      seen.add(p.id);
+      const ospf = findLayer(p, 'ospfv3', 0);
+      if (!ospf) continue;
+      const f = layerFields(ospf);
+      const bytes = packetContentBytes(ospf);
+      expect(Number(f['ospfv3.packetLen'])).toBe(bytes.length);
+      const ip6 = findLayer(p, 'ipv6', 0)!;
+      const ip6f = layerFields(ip6);
+      expect(Number(ip6f['ipv6.payloadLen'])).toBe(bytes.length);
+      const len = Number(f['ospfv3.packetLen']);
+      const pseudo = [
+        ...v6Bytes(String(ip6f['ipv6.src'])), ...v6Bytes(String(ip6f['ipv6.dst'])),
+        (len >>> 24) & 255, (len >>> 16) & 255, (len >>> 8) & 255, len & 255,
+        0, 0, 0, 89,
+      ];
+      expect(checksum16([...pseudo, ...bytes])).toBe(0);
+      if (Number(f['ospfv3.type']) === 1 && ospf.payloadBytes?.length) {
+        neighborHellos++;
+        expect(bytes.length).toBe(40);
+        expect(ospf.payloadBytes).toHaveLength(4);
+        expect(ospf.payloadBytes).toEqual(Array(4).fill(Number(ospf.payloadBytes[0])));
+      }
+    }
+    expect(neighborHellos).toBeGreaterThan(0);
   });
 
   it('OSPFv3: IPv6 Next Header 89, version 3, 16-byte header, neighbor reaches Full and LSA types installed', async () => {

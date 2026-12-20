@@ -25,6 +25,20 @@ function ospfv3Checksum(srcIp: string, dstIp: string, packetLen: number, fields:
   return checksum16([...pseudo, ...body]);
 }
 
+function v3RouterIdsPayload(raw: unknown): number[] {
+  if (typeof raw !== 'string' || !raw.trim()) return [];
+  const out: number[] = [];
+  for (const part of raw.split(',')) {
+    const id = part.trim();
+    if (!/^\d+\.\d+\.\d+\.\d+$/.test(id)) continue;
+    try {
+      const n = ipToInt(id) >>> 0;
+      out.push((n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255);
+    } catch { /* ignore malformed Router ID */ }
+  }
+  return out;
+}
+
 function sendOspfv3Packet(
   sim: Sim,
   fromNode: string,
@@ -55,12 +69,20 @@ function sendOspfv3Packet(
     'ospfv3.reserved': 0,
     ...values,
   };
-  const headerLen = defKey === 'ospfv3.hello' ? 36 : 16;
-  const packetLen = headerLen + extraPayload.length;
+  let payload = [...extraPayload];
+  // RFC 5340 §A.3.2: Hello carries a variable-length list of neighbor Router IDs (4 bytes each).
+  if (defKey === 'ospfv3.hello') {
+    const neighborBytes = v3RouterIdsPayload(baseValues['ospfv3.hello.neighbors']);
+    if (neighborBytes.length) payload = [...payload, ...neighborBytes];
+  }
+  baseValues['ospfv3.packetLen'] = 0;
+  baseValues['ospfv3.checksum'] = 0;
+  const headerLen = serializeFields(defKey, baseValues).length;
+  const packetLen = headerLen + payload.length;
   baseValues['ospfv3.packetLen'] = packetLen;
-  const csum = ospfv3Checksum(srcIp, dstIp, packetLen, baseValues, defKey, extraPayload);
+  const csum = ospfv3Checksum(srcIp, dstIp, packetLen, baseValues, defKey, payload);
   baseValues['ospfv3.checksum'] = csum;
-  const ospfBytesLen = serializeFields(defKey, baseValues).length + extraPayload.length;
+  const ospfBytesLen = serializeFields(defKey, baseValues).length + payload.length;
   const p = makeEthFrame(sim, {
     dstMac,
     srcMac: sim.macOf(fromNode, iface.id),
@@ -77,7 +99,7 @@ function sendOspfv3Packet(
           'ipv6.dst': dstIp,
         },
       },
-      { defKey, values: baseValues, payloadBytes: extraPayload },
+      { defKey, values: baseValues, ...(payload.length ? { payloadBytes: payload } : {}) },
     ],
   });
   sim.transmit({

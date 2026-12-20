@@ -42,9 +42,18 @@ function emitOspfState(sim: Sim, nodeId: string, machine: string, from: string, 
   });
 }
 
-function ospfChecksum(defKey: string, values: Record<string, number | string>): number {
-  const v = { ...values, 'ospf.checksum': 0 };
-  return checksum16(serializeFields(defKey, v));
+function routerIdsPayload(raw: unknown): number[] {
+  if (typeof raw !== 'string' || !raw.trim()) return [];
+  const out: number[] = [];
+  for (const part of raw.split(',')) {
+    const id = part.trim();
+    if (!/^\d+\.\d+\.\d+\.\d+$/.test(id)) continue;
+    try {
+      const n = ipToInt(id) >>> 0;
+      out.push((n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255);
+    } catch { /* ignore malformed Router ID */ }
+  }
+  return out;
 }
 
 function sendOspfPacket(sim: Sim, fromNode: string, toNode: string, defKey: string, values: Record<string, number | string>, payloadBytes: number[] = []): void {
@@ -62,7 +71,22 @@ function sendOspfPacket(sim: Sim, fromNode: string, toNode: string, defKey: stri
     'ospf.routerId': routerIdOf(sim, fromNode),
     'ospf.areaId': sim.node(fromNode).ifaces.find((i) => i.ospf)?.ospf?.area ?? '0.0.0.0',
   };
-  vals['ospf.checksum'] = ospfChecksum(defKey, vals);
+  let payload = [...payloadBytes];
+  // RFC 2328 §A.3.2: Hello carries a variable-length list of neighbor Router IDs (4 bytes each).
+  if (defKey === 'ospf.hello') {
+    const neighborBytes = routerIdsPayload(vals['ospf.hello.neighbors']);
+    if (neighborBytes.length) payload = [...payload, ...neighborBytes];
+  }
+  const packetValues: Record<string, number | string> = {};
+  for (const [k, v] of Object.entries(vals)) if (!k.startsWith('_')) packetValues[k] = v;
+  // Derive Packet Length and checksum from the actually serialized OSPF header + payload.
+  packetValues['ospf.packetLen'] = 0;
+  packetValues['ospf.checksum'] = 0;
+  const headerLen = serializeFields(defKey, packetValues).length;
+  packetValues['ospf.packetLen'] = headerLen + payload.length;
+  const headerWithLen = serializeFields(defKey, packetValues);
+  packetValues['ospf.checksum'] = checksum16([...headerWithLen, ...payload]);
+  const packetLen = Number(packetValues['ospf.packetLen']);
   const p = makeEthFrame(sim, {
     dstMac: peerIface.mac ?? sim.macOf(peer.node, peerIface.id),
     srcMac: iface.mac ?? sim.macOf(fromNode, iface.id),
@@ -72,26 +96,20 @@ function sendOspfPacket(sim: Sim, fromNode: string, toNode: string, defKey: stri
         defKey: 'ipv4',
         values: {
           'ipv4.version': 4, 'ipv4.ihl': 5, 'ipv4.dscp': 0, 'ipv4.ecn': 0,
-          'ipv4.totalLen': 20 + (values._packetLen as number ?? 24),
+          'ipv4.totalLen': 20 + packetLen,
           'ipv4.id': 1 + (sim.now & 0xff),
           'ipv4.flags': 0, 'ipv4.fragOffset': 0,
           'ipv4.ttl': 1, 'ipv4.proto': 89,
           'ipv4.src': iface.ip, 'ipv4.dst': peerIface.ip,
         },
       },
-      { defKey, values: stripMeta(vals), payloadBytes },
+      { defKey, values: packetValues, ...(payload.length ? { payloadBytes: payload } : {}) },
     ],
   });
   sim.transmit({
     packet: p, fromNode, iface: iface.id,
     onArrive: (s, n, i) => dispatchFrame(s, n, i, p),
   });
-}
-
-function stripMeta(vals: Record<string, any>): Record<string, number | string> {
-  const out: Record<string, number | string> = {};
-  for (const [k, v] of Object.entries(vals)) if (!k.startsWith('_') && k !== 'ospf.packetLen') out[k] = v;
-  return out;
 }
 
 export function handleOspfFrame(sim: Sim, nodeId: string, ifaceId: string, packet: Packet): void {
@@ -157,7 +175,6 @@ function helloValues(sim: Sim, nodeId: string, ifaceId: string, dr = '0.0.0.0', 
   const priority = iface?.ospf?.priority ?? Number(sim.param('ospf.priority', 1));
   return {
     'ospf.type': 1,
-    'ospf.packetLen': 44 + neighbors.length * 4,
     'ospf.hello.netmask': iface?.mask ?? '255.255.255.0',
     'ospf.hello.helloInterval': hello,
     'ospf.hello.options': 0x02,
@@ -166,7 +183,6 @@ function helloValues(sim: Sim, nodeId: string, ifaceId: string, dr = '0.0.0.0', 
     'ospf.hello.dr': dr,
     'ospf.hello.bdr': bdr,
     'ospf.hello.neighbors': neighbors.join(','),
-    '_packetLen': 44 + neighbors.length * 4,
   };
 }
 
@@ -206,9 +222,8 @@ function establishAdjacency(sim: Sim, adj: Adjacency): void {
       action: () => {
         const masterIsA = ipToInt(idA) > ipToInt(idB);
         const dbd = (ddSeq: number, flags: number) => ({
-          'ospf.type': 2, 'ospf.packetLen': 32, 'ospf.dbd.mtu': 1500, 'ospf.dbd.options': 0x02,
+          'ospf.type': 2,
           'ospf.dbd.flags': flags, 'ospf.dbd.seq': ddSeq, 'ospf.dbd.lsas': '',
-          '_packetLen': 32,
         });
         sendOspfPacket(sim, adj.a, adj.b, 'ospf.dbd', dbd(1000, 0x07));
         sendOspfPacket(sim, adj.b, adj.a, 'ospf.dbd', dbd(500, 0x07));
@@ -229,9 +244,8 @@ function establishAdjacency(sim: Sim, adj: Adjacency): void {
         const lsdbA = sim.table(adj.a, 'ospf.lsdb');
         const lsdbB = sim.table(adj.b, 'ospf.lsdb');
         const dbd = (seq: number, summary: string) => ({
-          'ospf.type': 2, 'ospf.packetLen': 32, 'ospf.dbd.mtu': 1500, 'ospf.dbd.options': 0x02,
+          'ospf.type': 2,
           'ospf.dbd.flags': 0x03, 'ospf.dbd.seq': seq, 'ospf.dbd.lsas': summary,
-          '_packetLen': 32,
         });
         sendOspfPacket(sim, adj.a, adj.b, 'ospf.dbd', dbd(1001, lsdbA.rows.map((r) => r.id).join(';')));
         sendOspfPacket(sim, adj.b, adj.a, 'ospf.dbd', dbd(1001, lsdbB.rows.map((r) => r.id).join(';')));
@@ -241,14 +255,12 @@ function establishAdjacency(sim: Sim, adj: Adjacency): void {
       delay: 40, from: 'Exchange', to: 'Loading', zh: '发现缺失 LSA，发送 Link State Request', en: 'Missing LSAs found; send Link State Request',
       action: () => {
         sendOspfPacket(sim, adj.a, adj.b, 'ospf.lsr', {
-          'ospf.type': 3, 'ospf.packetLen': 36,
+          'ospf.type': 3,
           'ospf.lsr.type': 1, 'ospf.lsr.id': idB, 'ospf.lsr.advRouter': idB,
-          '_packetLen': 36,
         });
         sendOspfPacket(sim, adj.b, adj.a, 'ospf.lsr', {
-          'ospf.type': 3, 'ospf.packetLen': 36,
+          'ospf.type': 3,
           'ospf.lsr.type': 1, 'ospf.lsr.id': idA, 'ospf.lsr.advRouter': idA,
-          '_packetLen': 36,
         });
       },
     },
@@ -256,20 +268,16 @@ function establishAdjacency(sim: Sim, adj: Adjacency): void {
       delay: 50, from: 'Loading', to: 'Full', zh: '收到 LSU 并确认，LSDB 同步完成', en: 'LSU received and acknowledged; LSDB synchronized',
       action: () => {
         sendOspfPacket(sim, adj.a, adj.b, 'ospf.lsu', {
-          'ospf.type': 4, 'ospf.packetLen': 28 + 20, 'ospf.lsu.count': 1, 'ospf.lsu.lsas': `Router-LSA ${idA}`,
-          '_packetLen': 28 + 20,
+          'ospf.type': 4,
         });
         sendOspfPacket(sim, adj.b, adj.a, 'ospf.lsu', {
-          'ospf.type': 4, 'ospf.packetLen': 28 + 20, 'ospf.lsu.count': 1, 'ospf.lsu.lsas': `Router-LSA ${idB}`,
-          '_packetLen': 28 + 20,
+          'ospf.type': 4,
         });
         sendOspfPacket(sim, adj.a, adj.b, 'ospf.lsack', {
-          'ospf.type': 5, 'ospf.packetLen': 24 + 20, 'ospf.lsack.lsas': `Router-LSA ${idB}`,
-          '_packetLen': 24 + 20,
+          'ospf.type': 5,
         });
         sendOspfPacket(sim, adj.b, adj.a, 'ospf.lsack', {
-          'ospf.type': 5, 'ospf.packetLen': 24 + 20, 'ospf.lsack.lsas': `Router-LSA ${idA}`,
-          '_packetLen': 24 + 20,
+          'ospf.type': 5,
         });
         upsertNeighbor(sim, adj.a, idB, { routerId: idB, iface: adj.aIface, priority: String(prioB), state: 'Full', dr: '0.0.0.0', bdr: '0.0.0.0' }, L('邻接进入 Full', 'Adjacency reaches Full'));
         upsertNeighbor(sim, adj.b, idA, { routerId: idA, iface: adj.bIface, priority: String(prioA), state: 'Full', dr: '0.0.0.0', bdr: '0.0.0.0' }, L('邻接进入 Full', 'Adjacency reaches Full'));
