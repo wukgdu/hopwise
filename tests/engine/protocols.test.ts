@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { loadScenario } from '../../src/content/catalog.ts';
-import { runScenario } from '../../src/engine/sim.ts';
+import { Sim, runScenario } from '../../src/engine/sim.ts';
 import { stateAt, eventsForStep } from '../../src/engine/timeline.ts';
 import { findField, findLayer, layerFields } from '../../src/engine/packet.ts';
 import { VXLAN_OVERHEAD } from '../../src/engine/protocols/vxlan.ts';
@@ -429,6 +429,26 @@ describe('Routing protocols', () => {
     const lsdb = stateAt(tl, tl.duration).nodes.R1.tables['ospf.lsdb']!.rows;
     expect(lsdb.some((r) => r.cells.type === '0x2001 Router-LSA')).toBe(true);
     expect(lsdb.some((r) => r.cells.type === '0x0008 Link-LSA')).toBe(true);
+  });
+
+  it('routeLookup ignores IPv6 prefixes for IPv4 lookups and matches IPv6 prefixes', async () => {
+    const sc = (await loadScenario('rt.ospfv3', 'ospf.v3-flood-spf'))!;
+    const sim = new Sim(sc);
+    sim.run();
+    // IPv6 prefixes in the RIB must not throw when looking up an IPv4 destination
+    expect(() => sim.routeLookup('R1', '10.0.0.1')).not.toThrow();
+    const v4 = sim.routeLookup('R1', '10.0.0.1');
+    expect(v4).toBeUndefined();
+    // IPv6 lookup matches the longest IPv6 prefix and returns the link-local next hop
+    const v6 = sim.routeLookup('R1', '2001:db8:3::10');
+    expect(v6?.row?.cells.prefix).toBe('2001:db8:3::/64');
+    expect(v6?.nextHop).toBe('fe80::2');
+    // Mixed table: an IPv4 default route still works even with IPv6 prefixes present
+    const r1 = sim.state.nodes.R1;
+    r1.tables.route!.rows.push({ id: 'route:R1:0.0.0.0/0', cells: { prefix: '0.0.0.0/0', nextHop: '10.0.0.1', iface: 'eth0', metric: '0', source: 'static' } });
+    const v4default = sim.routeLookup('R1', '198.51.100.1');
+    expect(v4default?.row?.cells.prefix).toBe('0.0.0.0/0');
+    expect(v4default?.nextHop).toBe('10.0.0.1');
   });
 
   it('OSPFv3 DR/BDR election: priority then Router ID, non-preemptive', async () => {

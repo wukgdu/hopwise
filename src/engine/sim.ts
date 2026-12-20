@@ -5,7 +5,7 @@ import type {
 import { createRng, type Rng } from './rng.ts';
 import { applyEvent, emptyState, type TimelineWithInitial } from './timeline.ts';
 import { createTable, makeRow, normalizePrefix, upsertRow, removeRow } from './tables.ts';
-import { ipToInt, networkAddress, sameSubnet } from './packet.ts';
+import { ipToInt, parseIPv6, networkAddress, sameSubnet } from './packet.ts';
 import { actions } from './protocols/index.ts';
 
 export interface TransmitOptions {
@@ -24,6 +24,34 @@ export interface TransmitOptions {
 }
 
 interface ScheduledItem { t: SimTime; seq: number; fn: () => void }
+
+function routePrefixMatch(prefix: string, dstIp: string, dstIsV6: boolean): number | undefined {
+  const slash = prefix.indexOf('/');
+  if (slash <= 0) return undefined;
+  const net = prefix.slice(0, slash);
+  const len = Number(prefix.slice(slash + 1));
+  if (!Number.isInteger(len) || len < 0) return undefined;
+  if (dstIsV6) {
+    if (!net.includes(':') || len > 128) return undefined;
+    try {
+      const a = parseIPv6(dstIp);
+      const n = parseIPv6(net);
+      const shift = BigInt(128 - len);
+      return (a >> shift) === (n >> shift) ? len : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  if (net.includes(':') || len > 32) return undefined;
+  try {
+    const a = ipToInt(dstIp) >>> 0;
+    const n = ipToInt(net) >>> 0;
+    const mask = len === 0 ? 0 : (0xffffffff << (32 - len)) >>> 0;
+    return ((a & mask) >>> 0) === ((n & mask) >>> 0) ? len : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export interface SimOptions {
   params?: Record<string, number | string | boolean>;
@@ -445,6 +473,7 @@ export class Sim {
   routeLookup(nodeId: string, dstIp: string): { nextHop: string; iface: string; row?: Row } | undefined {
     const node = this.state.nodes[nodeId];
     if (!node) return undefined;
+    const dstIsV6 = dstIp.includes(':');
     const table = node.tables.route;
     if (table) {
       let best: Row | undefined;
@@ -452,12 +481,10 @@ export class Sim {
       for (const row of table.rows) {
         const prefix = row.cells.prefix;
         if (!prefix) continue;
-        const [net, lenStr] = prefix.split('/');
-        const len = Number(lenStr);
-        const mask = len === 0 ? 0 : (0xffffffff << (32 - len)) >>> 0;
-        const addr = ipToInt(dstIp) >>> 0;
-        if (((addr & mask) >>> 0) === ((ipToInt(net) & mask) >>> 0) && len > bestLen) {
-          best = row; bestLen = len;
+        const matchedLen = routePrefixMatch(prefix, dstIp, dstIsV6);
+        if (matchedLen !== undefined && matchedLen > bestLen) {
+          best = row;
+          bestLen = matchedLen;
         }
       }
       if (best) {
@@ -465,10 +492,15 @@ export class Sim {
         return { nextHop, iface: best.cells.iface, row: best };
       }
     }
-    // fall back to directly connected subnet
-    for (const iface of node.ifaces) {
-      if (iface.ip && iface.mask && sameSubnet(iface.ip, dstIp, iface.mask)) {
-        return { nextHop: dstIp, iface: iface.id };
+    // fall back to directly connected IPv4 subnet
+    if (!dstIsV6) {
+      for (const iface of node.ifaces) {
+        if (!iface.ip || !iface.mask || iface.ip.includes(':')) continue;
+        try {
+          if (sameSubnet(iface.ip, dstIp, iface.mask)) {
+            return { nextHop: dstIp, iface: iface.id };
+          }
+        } catch { /* ignore malformed interface address */ }
       }
     }
     return undefined;
