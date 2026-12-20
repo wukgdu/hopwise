@@ -10,6 +10,14 @@
 - AI 维护指南：[`AGENTS.md`](AGENTS.md)
 - 实现/交互注意事项汇总：[`docs/NOTES.md`](docs/NOTES.md)
 
+## GitHub Pages 部署
+
+仓库已包含 GitHub Actions 工作流 `.github/workflows/deploy.yml`：推送 `main` 分支后自动执行测试、内容校验、`bun run build`，并把 `dist/` 发布为 GitHub Pages 项目站点：
+
+- 地址：`https://wukgdu.github.io/hopwise/`
+- 首次使用需在 GitHub 仓库 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**
+- Vite 的 `base: './'` 使用相对资源路径，项目名子路径下可直接加载；路由为 hash 路由，无需额外的 404 fallback 配置
+
 ## 快速开始
 
 ```bash

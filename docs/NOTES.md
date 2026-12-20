@@ -56,6 +56,7 @@
 ## 5. 构建 / 交付注意
 
 - `bun run rfcs:download` 按 `docs/rfcs/README.md` 的索引下载被引用的 45 份 RFC 原文到 `docs/rfcs/`；`docs/rfcs/*.txt` 已加入 `.gitignore`，仓库只保留 README 索引；下载脚本串行请求并默认间隔 300ms、失败/限流退避重试。
+- **GitHub Pages 部署**：`.github/workflows/deploy.yml` 在 push `main` 时运行 `bun test`、`bun run validate`、`bun run build`，并用 `configure-pages` / `upload-pages-artifact` / `deploy-pages` 发布 `dist/` 到 `https://wukgdu.github.io/hopwise/`。仓库 Settings → Pages → Source 选择 GitHub Actions；`base: './'` 相对路径 + hash 路由适配 `/hopwise/` 子路径，无需 404 fallback。
 - `bun run dev` 使用 `bun --bun x vite`（本环境无全局 `bunx`，等价于 `bunx --bun vite`）。
 - 单文件 HTML 使用 `scripts/build-single.ts` + Vite 内联插件 fallback（需求 §15.1 允许），不是 `bun build --compile --target=browser`；产物 `dist-single/index.html`。
 - 按后续要求**不再生成 Bun 可执行程序**：已移除 `build:exe` 脚本、`server.ts`、`gen-assets.ts`、`src/generated/` 与 `hopwise` 二进制；目前只保留静态站点与单文件 HTML 两个出口。
