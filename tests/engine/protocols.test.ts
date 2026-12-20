@@ -5,7 +5,7 @@ import { stateAt, eventsForStep } from '../../src/engine/timeline.ts';
 import { buildPacket, findField, findLayer, layerFields, packetContentBytes, serializeFields } from '../../src/engine/packet.ts';
 import { fragmentIPv4Packet } from '../../src/engine/protocols/ipv4.ts';
 import { VXLAN_OVERHEAD } from '../../src/engine/protocols/vxlan.ts';
-import { initialCongestionWindow } from '../../src/engine/protocols/tcp.ts';
+import { initialCongestionWindow, getSession as getTcpSession, sendTcpSegment, handleTcpFrame } from '../../src/engine/protocols/tcp.ts';
 
 async function tlOf(chapter: any, id: string, opts: any = {}) {
   const s = await loadScenario(chapter, id);
@@ -383,6 +383,25 @@ describe('TCP', () => {
     expect(twTimer!.data.durationMs).toBe(240000); // MSL=2min per RFC 9293 §3.4.2
     const closedAt = tl.events.find((e) => e.kind === 'proto.state' && e.node === 'PC-A' && e.data.to === 'CLOSED' && e.t > 1000);
     expect(closedAt!.t).toBeGreaterThanOrEqual(240000);
+  });
+
+  it('TCP CLOSING transitions to TIME_WAIT when the ACK for local FIN arrives', async () => {
+    const sc = (await loadScenario('l4.tcp', 'tcp.handshake-data'))!;
+    const sim = new Sim(sc);
+    sim.run();
+    const session = getTcpSession(sim)!;
+    expect(session).toBeTruthy();
+    session.clientState = 'CLOSING';
+    session.clientSeq = 2000;
+    const packetId = sendTcpSegment(sim, session, false, { flags: { ack: true }, seq: session.serverSeq, ack: 2000 });
+    const tx = sim.events.find((e) => e.kind === 'net.tx' && e.packet === packetId);
+    expect(tx).toBeTruthy();
+    const before = sim.events.length;
+    handleTcpFrame(sim, session.clientNode, sim.node(session.clientNode).ifaces[0].id, tx!.data.packet);
+    expect(session.clientState).toBe('TIME_WAIT');
+    const newEvents = sim.events.slice(before);
+    expect(newEvents.some((e) => e.kind === 'proto.state' && e.data.from === 'CLOSING' && e.data.to === 'TIME_WAIT')).toBe(true);
+    expect(newEvents.some((e) => e.kind === 'proto.timer' && e.data.timer === 'TIME_WAIT (2×MSL)' && e.data.phase === 'start')).toBe(true);
   });
 
   it('retransmission uses same seq after RTO and then receives ACK', async () => {

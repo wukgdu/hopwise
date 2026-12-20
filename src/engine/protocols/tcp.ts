@@ -206,6 +206,19 @@ function findSessionForPacket(sim: Sim, fields: Record<string, any>, srcIp: stri
   return undefined;
 }
 
+function enterTimeWait(sim: Sim, session: TcpSession, fromState: string, zh: string, en: string): void {
+  emitState(sim, session.clientNode, fromState, 'TIME_WAIT', zh, en);
+  session.clientState = 'TIME_WAIT';
+  updateTcpTables(sim, session, L('进入 TIME_WAIT（2×MSL）', 'Enter TIME_WAIT (2×MSL)'));
+  const msl = Number(sim.param('tcp.mslMs', 120000));
+  sim.timer(session.clientNode, 'TIME_WAIT (2×MSL)', 2 * msl, () => {
+    emitState(sim, session.clientNode, 'TIME_WAIT', 'CLOSED', '2×MSL 超时，删除 TCB', '2×MSL expired; delete TCB');
+    session.clientState = 'CLOSED';
+    session.established = false;
+    updateTcpTables(sim, session, L('连接完全关闭', 'Connection fully closed'));
+  });
+}
+
 export function handleTcpFrame(sim: Sim, nodeId: string, ifaceId: string, packet: Packet): void {
   const tcp = findLayer(packet, 'tcp', 0);
   const ip = findLayer(packet, 'ipv4', 0);
@@ -301,7 +314,9 @@ export function handleTcpFrame(sim: Sim, nodeId: string, ifaceId: string, packet
         else session.cwnd += Math.max(1, Math.floor(session.mss * session.mss / session.cwnd));
         updateTcpTables(sim, session, L('收到 ACK，窗口推进', 'ACK received; window advances'));
       }
-      if (session.clientState === 'FIN_WAIT_1' && ackNum >= ((session.clientSeq) >>> 0)) {
+      if (session.clientState === 'CLOSING' && ackNum >= ((session.clientSeq) >>> 0)) {
+        enterTimeWait(sim, session, 'CLOSING', '收到对端 FIN 的 ACK，进入 TIME_WAIT', 'ACK of peer FIN received; enter TIME_WAIT');
+      } else if (session.clientState === 'FIN_WAIT_1' && ackNum >= ((session.clientSeq) >>> 0)) {
         emitState(sim, session.clientNode, 'FIN_WAIT_1', 'FIN_WAIT_2', '收到对 FIN 的 ACK', 'ACK of FIN received');
         session.clientState = 'FIN_WAIT_2';
         updateTcpTables(sim, session, L('进入 FIN_WAIT_2', 'Enter FIN_WAIT_2'));
@@ -334,17 +349,8 @@ export function handleTcpFrame(sim: Sim, nodeId: string, ifaceId: string, packet
     if (atClient) {
       session.serverSeq = (seq + 1) >>> 0;
       if (session.clientState === 'FIN_WAIT_2') {
-        emitState(sim, session.clientNode, 'FIN_WAIT_2', 'TIME_WAIT', '收到 FIN，发送 ACK，等待 2×MSL', 'FIN received; send ACK, wait 2×MSL');
-        session.clientState = 'TIME_WAIT';
-        updateTcpTables(sim, session, L('进入 TIME_WAIT（2×MSL）', 'Enter TIME_WAIT (2×MSL)'));
         sendTcpSegment(sim, session, true, { flags: { ack: true }, ack: (seq + 1) >>> 0 });
-        const msl = Number(sim.param('tcp.mslMs', 120000));
-        sim.timer(session.clientNode, 'TIME_WAIT (2×MSL)', 2 * msl, () => {
-          emitState(sim, session.clientNode, 'TIME_WAIT', 'CLOSED', '2×MSL 超时，删除 TCB', '2×MSL expired; delete TCB');
-          session.clientState = 'CLOSED';
-          session.established = false;
-          updateTcpTables(sim, session, L('连接完全关闭', 'Connection fully closed'));
-        });
+        enterTimeWait(sim, session, 'FIN_WAIT_2', '收到 FIN，发送 ACK，等待 2×MSL', 'FIN received; send ACK, wait 2×MSL');
       } else if (session.clientState === 'FIN_WAIT_1') {
         emitState(sim, session.clientNode, 'FIN_WAIT_1', 'CLOSING', '同时收到 FIN', 'FIN received simultaneously');
         session.clientState = 'CLOSING';
