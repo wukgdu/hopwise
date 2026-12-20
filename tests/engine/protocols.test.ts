@@ -404,6 +404,25 @@ describe('TCP', () => {
     expect(newEvents.some((e) => e.kind === 'proto.timer' && e.data.timer === 'TIME_WAIT (2×MSL)' && e.data.phase === 'start')).toBe(true);
   });
 
+  it('TCP RTO retransmissions use exponential backoff', async () => {
+    const base = (await loadScenario('l4.tcp', 'tcp.retransmit'))!;
+    const sc: any = structuredClone(base);
+    sc.id = 'tcp.rto-backoff-test';
+    sc.faults = [];
+    sc.steps = [];
+    sc.script = [
+      { at: 'start', action: 'tcp.handshake', args: { client: 'PC-A', server: 'PC-B', clientPort: 40000, serverPort: 80 } },
+      { at: 100, action: 'link.down', args: { link: 'L-AB' } },
+      { at: 200, action: 'tcp.retransmit', args: { bytes: 100, dropFirst: true } },
+    ];
+    const tl = runScenario(sc);
+    const expiries = tl.events.filter((e) => e.kind === 'proto.timer' && e.data.timer === 'TCP Retransmission' && e.data.phase === 'expire');
+    expect(expiries.map((e) => e.data.durationMs)).toEqual([300, 600, 1200, 2400]);
+    const retrans = tl.events.filter((e) => e.kind === 'proto.decision' && e.data.kind === 'tcp.retransmit');
+    expect(retrans.map((e) => e.data.rtoMs)).toEqual([300, 600, 1200, 2400]);
+    expect(retrans.map((e) => e.data.attempt)).toEqual([1, 2, 3, 4]);
+  });
+
   it('retransmission uses same seq after RTO and then receives ACK', async () => {
     const { tl } = await tlOf('l4.tcp', 'tcp.retransmit');
     const dataPkts = tl.events.filter((e) => e.kind === 'net.tx' && e.data?.packet && findField(e.data.packet, 'tcp.srcPort')?.field.value === 40000 && findField(e.data.packet, 'tcp.psh')?.field.value === 1);

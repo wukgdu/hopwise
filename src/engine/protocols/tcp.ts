@@ -55,6 +55,15 @@ export function getSession(sim: Sim, key?: string): TcpSession | undefined {
   return m.values().next().value;
 }
 
+const retransmitEpoch = new WeakMap<TcpSession, number>();
+function bumpRetransmitEpoch(session: TcpSession): number {
+  const next = (retransmitEpoch.get(session) ?? 0) + 1;
+  retransmitEpoch.set(session, next);
+  return next;
+}
+function retransmitCurrent(session: TcpSession, token: number): boolean {
+  return (retransmitEpoch.get(session) ?? 0) === token;
+}
 function machineKey() { return 'tcp.conn'; }
 
 function emitState(sim: Sim, nodeId: string, from: string, to: string, zh: string, en: string): void {
@@ -310,6 +319,7 @@ export function handleTcpFrame(sim: Sim, nodeId: string, ifaceId: string, packet
     if (atClient) {
       if (ackNum > session.clientAcked) {
         session.clientAcked = ackNum;
+        bumpRetransmitEpoch(session); // stop pending RTO backoff chain for this data
         if (session.cwnd < session.ssthresh) session.cwnd += session.mss;
         else session.cwnd += Math.max(1, Math.floor(session.mss * session.mss / session.cwnd));
         updateTcpTables(sim, session, L('收到 ACK，窗口推进', 'ACK received; window advances'));
@@ -437,20 +447,37 @@ export const tcpActions = {
       dropBeforeArrive: args.dropFirst !== false,
     });
     const rto = Number(sim.param('tcp.rtoMs', 300));
-    sim.timer(session.clientNode, 'TCP Retransmission', rto, () => {
-      if (session.clientAcked >= ((seq + bytes) >>> 0)) {
-        sim.emit('explain.marker', { data: { text: L('已收到 ACK，无需重传', 'ACK already received; no retransmission') } });
-        return;
-      }
-      sim.emit('proto.decision', {
-        node: session.clientNode,
-        data: { kind: 'tcp.retransmit', seq, bytes, note: L(`RTO=${rto}ms 超时，重传 seq=${seq}`, `RTO=${rto}ms expired; retransmit seq=${seq}`), rfc: 'RFC 9293 §3.3.2' },
+    const maxAttempts = Number(args.maxRetransmits ?? sim.param('tcp.maxRetransmits', 4));
+    const maxRto = Number(sim.param('tcp.maxRtoMs', 60000));
+    const token = bumpRetransmitEpoch(session);
+    const endSeq = (seq + bytes) >>> 0;
+    const scheduleAttempt = (attempt: number, timeoutMs: number) => {
+      sim.emit('proto.timer', { node: session.clientNode, data: { timer: 'TCP Retransmission', phase: 'start', durationMs: timeoutMs, attempt } });
+      sim.at(timeoutMs, () => {
+        if (!retransmitCurrent(session, token)) return;
+        sim.emit('proto.timer', { node: session.clientNode, data: { timer: 'TCP Retransmission', phase: 'expire', durationMs: timeoutMs, attempt } });
+        if (session.clientAcked >= endSeq) {
+          sim.emit('explain.marker', { data: { text: L('已收到 ACK，无需重传', 'ACK already received; no retransmission') } });
+          return;
+        }
+        const nextRto = Math.min(maxRto, timeoutMs * 2);
+        sim.emit('proto.decision', {
+          node: session.clientNode,
+          data: {
+            kind: 'tcp.retransmit', seq, bytes, attempt, rtoMs: timeoutMs, nextRtoMs: nextRto,
+            note: L(`RTO=${timeoutMs}ms 超时（第 ${attempt} 次，指数退避），重传 seq=${seq}`, `RTO=${timeoutMs}ms expired (attempt ${attempt}, exponential backoff); retransmit seq=${seq}`),
+            rfc: 'RFC 9293 §3.8.1 / RFC 6298 §5.5',
+          },
+        });
+        sendTcpSegment(sim, session, true, {
+          flags: { ack: true, psh: true }, seq, ack: session.serverSeq,
+          dataLen: bytes, payloadBytes: new Array(bytes).fill(0x41),
+        });
+        if (attempt < maxAttempts) scheduleAttempt(attempt + 1, nextRto);
+        else sim.emit('explain.marker', { data: { text: L(`达到最大重传次数 ${maxAttempts}，停止重传`, `Reached maximum retransmissions (${maxAttempts}); stop`) } });
       });
-      sendTcpSegment(sim, session, true, {
-        flags: { ack: true, psh: true }, seq, ack: session.serverSeq,
-        dataLen: bytes, payloadBytes: new Array(bytes).fill(0x41),
-      });
-    });
+    };
+    scheduleAttempt(1, rto);
   },
   'tcp.congestion'(sim: Sim, args: any) {
     const session = getSession(sim);
