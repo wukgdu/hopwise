@@ -16,14 +16,26 @@ function lspIdOf(sim: Sim, nodeId: string): string {
   return `${sys.slice(0, 2)}:${sys.slice(2, 4)}:${sys.slice(4, 6)}:${sys.slice(6, 8)}:${sys.slice(8, 10)}:${sys.slice(10, 12)}:00:00`;
 }
 
-function isoFletcherChecksum(bytes: number[]): number {
+/**
+ * ISO 8473 Annex C Fletcher checksum generation (also used by IS-IS LSP, RFC 1142 §7.3.11).
+ * `bytes` is the checksummed region with the 2-byte checksum field zeroed; `checksumOffset`
+ * is the 0-based position of the checksum field inside `bytes`.
+ */
+function isoFletcherChecksum(bytes: number[], checksumOffset: number): number {
   let c0 = 0;
   let c1 = 0;
   for (const b of bytes) {
     c0 = (c0 + (b & 0xff)) % 255;
     c1 = (c1 + c0) % 255;
   }
-  return ((c1 << 8) | c0) & 0xffff;
+  const L = bytes.length;
+  const n = checksumOffset + 1; // 1-based octet position of first checksum byte
+  const mod = (v: number) => ((v % 255) + 255) % 255;
+  let x = mod((L - n) * c0 - c1);
+  let y = mod(c1 - (L - n + 1) * c0);
+  if (x === 0) x = 255;
+  if (y === 0) y = 255;
+  return ((x << 8) | y) & 0xffff;
 }
 
 function ipTo4(ip: string): number[] {
@@ -65,8 +77,10 @@ function buildIsisPacket(
   if (defKey === 'isis.lsp') {
     const headerBytes = serializeFields('isis.lsp', vals);
     const all = [...headerBytes, ...extraPayload];
-    // RFC 1142 §7.3.11: checksum covers LSP fields after Remaining Lifetime (starting at LSP ID) to end.
-    checksum = isoFletcherChecksum(all.slice(12));
+    // RFC 1142 §7.3.11 / ISO 8473 Annex C: checksum covers LSP fields after Remaining Lifetime
+    // (starting at LSP ID/Source ID) to end; checksum field is zeroed while computing and sits at
+    // LSP offset 24..25 (region offset 12..13).
+    checksum = isoFletcherChecksum(all.slice(12), 12);
     vals['isis.lsp.checksum'] = checksum;
   }
   const packet = makeEthFrame(sim, {

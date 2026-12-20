@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { loadScenario } from '../../src/content/catalog.ts';
 import { Sim, runScenario } from '../../src/engine/sim.ts';
 import { stateAt, eventsForStep } from '../../src/engine/timeline.ts';
-import { findField, findLayer, layerFields, packetContentBytes } from '../../src/engine/packet.ts';
+import { findField, findLayer, layerFields, packetContentBytes, serializeFields } from '../../src/engine/packet.ts';
 import { VXLAN_OVERHEAD } from '../../src/engine/protocols/vxlan.ts';
 
 async function tlOf(chapter: any, id: string, opts: any = {}) {
@@ -835,6 +835,15 @@ describe('RIP / RIPv2 / IS-IS (optional extensions)', () => {
     expect(findField(lsp, 'isis.lengthIndicator')!.field.value).toBe(27);
     expect(findField(lsp, 'isis.lsp.remainingLifetime')!.field.value).toBe(1200);
     expect(Number(findField(lsp, 'isis.lsp.checksum')!.field.value)).toBeGreaterThan(0);
+    // ISO 8473 checksum verification: processing from Source ID to end including checksum bytes yields C0=C1=0 mod 255
+    const lspLayer = findLayer(lsp, 'isis', 0)!;
+    const lspF = layerFields(lspLayer);
+    const lspAll = [...serializeFields('isis.lsp', lspF), ...(lspLayer.payloadBytes ?? [])].slice(12);
+    let v0 = 0;
+    let v1 = 0;
+    for (const b of lspAll) { v0 = (v0 + b) % 255; v1 = (v1 + v0) % 255; }
+    expect(v0).toBe(0);
+    expect(v1).toBe(0);
     const mid = stateAt(tl, 160);
     expect(mid.nodes.R1.tables['isis.neighbor']!.rows.some((r) => r.cells.systemId === '000000000022' && r.cells.state === 'Up')).toBe(true);
     const final = stateAt(tl, tl.duration);
