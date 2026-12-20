@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import {
   buildPacket, checksum16, serializeFields, layerFields, findLayer, findField,
   recomputeIPv4Checksum, setField, clonePacket, transportChecksum, ipToInt, intToIp,
-  sameSubnet, networkAddress, maskToPrefix, crc32, packetContentBytes,
+  sameSubnet, networkAddress, maskToPrefix, crc32, packetContentBytes, compareMac,
 } from '../../src/engine/packet.ts';
 import { fragmentIPv4Packet } from '../../src/engine/protocols/ipv4.ts';
 import { createRng } from '../../src/engine/rng.ts';
@@ -126,6 +126,12 @@ describe('packet construction, bit layout and checksums', () => {
     const copy = clonePacket(p, 'payload-copy');
     findLayer(copy, 'udp', 0)!.payloadBytes![0] = 0x99;
     expect(udp.payloadBytes![0]).toBe(0);
+  });
+
+  it('MAC comparison is numeric and locale-independent', () => {
+    expect(compareMac('00:00:00:00:00:09', '00:00:00:00:00:10')).toBeLessThan(0);
+    expect(compareMac('00:00:00:00:00:0a', '00:00:00:00:00:0A')).toBe(0);
+    expect(compareMac('02:00:00:00:00:01', '01:ff:ff:ff:ff:ff')).toBeGreaterThan(0);
   });
 
   it('address helpers work', () => {

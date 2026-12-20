@@ -59,7 +59,7 @@ export default function Inspector() {
   const packets = createMemo<PacketState[]>(() => {
     const st = simState();
     if (!st) return [];
-    return Object.values(st.packets).sort((a, b) => a.txT - b.txT || a.id.localeCompare(b.id));
+    return Object.values(st.packets).sort((a, b) => a.txT - b.txT || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   });
 
   const activePacket = createMemo<PacketState | undefined>(() => {

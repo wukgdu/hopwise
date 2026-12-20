@@ -3,6 +3,7 @@ import type {
 } from './types.ts';
 import { createTable, removeRow, upsertRow } from './tables.ts';
 import { stateMachines } from './defs.ts';
+import { compareAscii } from './packet.ts';
 
 /** Optional initial state attached by the simulator; stateAt folds events on top of it. */
 export interface TimelineWithInitial extends Timeline {
@@ -49,7 +50,7 @@ function prunePackets(packets: Record<string, import('./types.ts').PacketState>,
   for (const [id, p] of entries) if (p.status === 'in-flight') keep.add(id);
   const others = entries
     .filter(([, p]) => p.status !== 'in-flight')
-    .sort((a, b) => (b[1].txT - a[1].txT) || a[0].localeCompare(b[0]));
+    .sort((a, b) => (b[1].txT - a[1].txT) || compareAscii(a[0], b[0]));
   for (const [id] of others) {
     if (keep.size >= PACKET_HISTORY_LIMIT) break;
     keep.add(id);

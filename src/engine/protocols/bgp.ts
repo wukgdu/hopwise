@@ -472,7 +472,7 @@ export function receiveBgpWithdraw(sim: Sim, toNode: string, fromNode: string, p
 }
 
 function candidateComparableIp(a: string, b: string): number {
-  try { return ipToInt(a) - ipToInt(b); } catch { return a.localeCompare(b); }
+  try { return ipToInt(a) - ipToInt(b); } catch { return a < b ? -1 : a > b ? 1 : 0; }
 }
 
 function nextHopResolvable(sim: Sim, nodeId: string, nextHop: string): boolean {

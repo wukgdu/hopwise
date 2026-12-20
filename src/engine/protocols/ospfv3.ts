@@ -394,7 +394,7 @@ function runOspfv3Spf(sim: Sim): void {
       for (const p of connectedPrefixesV3(sim, r)) {
         if (ownPrefixes.has(p.prefix)) continue;
         const prevBest = bestRoutes.get(p.prefix);
-        if (!prevBest || d! < prevBest.metric || (d === prevBest.metric && r.localeCompare(prevBest.owner) < 0)) {
+        if (!prevBest || d! < prevBest.metric || (d === prevBest.metric && r < prevBest.owner)) {
           bestRoutes.set(p.prefix, { prefix: p.prefix, metric: d!, nextHop, outIface, owner: r });
         }
       }

@@ -1,5 +1,5 @@
 import type { Localized, Packet, Row } from '../types.ts';
-import { buildPacket, layerFields, macToBytes } from '../packet.ts';
+import { buildPacket, layerFields, macToBytes, compareMac } from '../packet.ts';
 import { stateMachines } from '../defs.ts';
 import type { Sim } from '../sim.ts';
 import { makeEthFrame } from './helpers.ts';
@@ -142,7 +142,7 @@ export function runStpConverge(sim: Sim, opts: { failoverLink?: string } = {}): 
   if (switches.length === 0) return;
   const isRstp = sim.param('stp.rstp', true) !== false;
   const bridges = new Map(switches.map((id) => [id, bridgeInfo(sim, id)]));
-  const sorted = [...bridges.values()].sort((a, b) => (a.priority - b.priority) || a.mac.localeCompare(b.mac));
+  const sorted = [...bridges.values()].sort((a, b) => (a.priority - b.priority) || compareMac(a.mac, b.mac));
   // emit sequential root election decisions
   sorted.forEach((b, idx) => {
     sim.emit('proto.decision', {

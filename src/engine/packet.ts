@@ -28,6 +28,23 @@ export function bytesToMac(b: number[]): string {
   return b.map((x) => x.toString(16).padStart(2, '0')).join(':');
 }
 
+/** Locale-independent code-unit comparison for deterministic ordering. */
+export function compareAscii(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Compare MAC addresses by their 48-bit byte value (deterministic, locale-independent). */
+export function compareMac(a: string, b: string): number {
+  try {
+    const ba = macToBytes(a);
+    const bb = macToBytes(b);
+    for (let i = 0; i < 6; i++) if (ba[i] !== bb[i]) return ba[i] - bb[i];
+    return 0;
+  } catch {
+    return compareAscii(a.toLowerCase(), b.toLowerCase());
+  }
+}
+
 export function parseIPv6(ip: string): bigint {
   const addr = ip.trim();
   if (addr === '::') return 0n;
