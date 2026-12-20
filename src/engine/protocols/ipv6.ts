@@ -1,7 +1,7 @@
 import type { Localized, Packet, Row } from '../types.ts';
 import {
   buildPacket, clonePacket, findLayer, layerFields, setField, checksum16, serializeFields,
-  parseIPv6, formatIPv6, macToBytes,
+  parseIPv6, formatIPv6, macToBytes, recomputeEthernetFcs,
 } from '../packet.ts';
 import { packetDefs } from '../defs.ts';
 import type { Sim } from '../sim.ts';
@@ -126,6 +126,7 @@ export function sendIpv6L3(sim: Sim, opts: {
         0, 0, 0, opts.proto,
       ];
       setField(icmp, 'icmpv6.checksum', checksum16([...pseudo, ...icmpBytes, ...payload]));
+      recomputeEthernetFcs(packet);
     }
     sim.emit('app.send', { node: opts.fromNode, iface: ifaceId, packet: packet.id, data: { action: 'ipv6.send', dst: opts.dstIp, proto: opts.proto } });
     sim.transmit({
@@ -279,6 +280,7 @@ export function handleIpv6Frame(sim: Sim, nodeId: string, ifaceId: string, packe
     const eth = fwd.layers[0];
     setField(eth, 'eth.dst', dstMac);
     setField(eth, 'eth.src', sim.macOf(nodeId, route.outIface));
+    recomputeEthernetFcs(fwd);
     sim.transmit({
       packet: fwd, fromNode: nodeId, iface: route.outIface,
       onArrive: (s, n, i) => dispatchFrame(s, n, i, fwd),

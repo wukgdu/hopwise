@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { loadScenario } from '../../src/content/catalog.ts';
 import { Sim, runScenario } from '../../src/engine/sim.ts';
 import { stateAt, eventsForStep } from '../../src/engine/timeline.ts';
-import { buildPacket, findField, findLayer, layerFields, packetContentBytes, serializeFields, crc32 } from '../../src/engine/packet.ts';
+import { buildPacket, findField, findLayer, layerFields, packetContentBytes, serializeFields, crc32, verifyTransportChecksum } from '../../src/engine/packet.ts';
 import { fragmentIPv4Packet, handleIpv4Frame } from '../../src/engine/protocols/ipv4.ts';
 import { handleUdpFrame } from '../../src/engine/protocols/udp.ts';
 import { setField } from '../../src/engine/packet.ts';
@@ -237,6 +237,38 @@ describe('ARP / IPv4 / ICMP / IPv6 / DHCP / UDP', () => {
         }
       }
     }
+  });
+
+  it('Ethernet FCS is recomputed after checksum writes and IPv6 forwarding; VXLAN UDP checksum is valid', async () => {
+    for (const [ch, id] of [
+      ['l3.ipv6', 'ipv6.nd'],
+      ['l3.ipv6', 'ipv6.forward'],
+      ['rt.bgp', 'bgp.update-select'],
+      ['rt.bgp', 'bgp.withdraw'],
+      ['rt.rip', 'rip.v1-basic'],
+      ['rt.rip', 'rip.v2-update'],
+      ['dc.vxlan', 'vxlan.encap-learning'],
+      ['dc.evpn', 'evpn.mac-ip-learning'],
+    ] as const) {
+      const sc = (await loadScenario(ch, id))!;
+      const tl = runScenario(sc);
+      const seen = new Set<string>();
+      for (const ev of tl.events) {
+        const p = ev.data?.packet;
+        if (!p || seen.has(p.id)) continue;
+        seen.add(p.id);
+        const eth = findLayer(p, 'ethernet', 0);
+        if (!eth || !findField(p, 'eth.fcs')) continue;
+        const expected = '0x' + crc32(packetContentBytes(eth)).toString(16).padStart(8, '0');
+        expect(String(layerFields(eth)['eth.fcs']).toLowerCase()).toBe(expected);
+      }
+    }
+    // VXLAN outer UDP checksum covers UDP header + VXLAN + inner frame and payload.
+    const vx = runScenario((await loadScenario('dc.vxlan', 'vxlan.encap-learning'))!);
+    const vxPkt = vx.events.find((e) => e.data?.packet && findLayer(e.data.packet, 'vxlan', 0))!.data.packet;
+    const vxUdp = findLayer(vxPkt, 'udp', 0)!;
+    const vxIp = findLayer(vxPkt, 'ipv4', 0)!;
+    expect(verifyTransportChecksum(vxUdp, String(layerFields(vxIp)['ipv4.src']), String(layerFields(vxIp)['ipv4.dst']), 17)).toBe(true);
   });
 
   it('IPv4: per-hop TTL decrement and checksum recomputation, LPM, fragmentation', async () => {

@@ -1,7 +1,7 @@
 import type { Localized, Packet, Row } from '../types.ts';
 import {
   findLayer, layerFields, setField, serializeFields, checksum16, ipToInt, intToIp,
-  sameSubnet,
+  sameSubnet, recomputeEthernetFcs,
 } from '../packet.ts';
 import { stateMachines, bgpPathAttributes } from '../defs.ts';
 import type { Sim } from '../sim.ts';
@@ -180,6 +180,7 @@ function sendBgpPacket(sim: Sim, fromNode: string, toNode: string, defKey: strin
     const src = ipToInt(srcIp), dst = ipToInt(targetIp);
     const pseudo = [(src >>> 24) & 255, (src >>> 16) & 255, (src >>> 8) & 255, src & 255, (dst >>> 24) & 255, (dst >>> 16) & 255, (dst >>> 8) & 255, dst & 255, 0, 6, ((tcpBytes.length + innerBgpBytes.length) >> 8) & 255, (tcpBytes.length + innerBgpBytes.length) & 255];
     setField(tcp, 'tcp.checksum', checksum16([...pseudo, ...tcpBytes, ...innerBgpBytes]));
+    recomputeEthernetFcs(packet);
     metaMap(sim).set(packet.id, meta);
     sim.emit('app.send', { node: fromNode, iface: ifaceId, packet: packet.id, data: { action: `bgp.${defKey}`, type: values['bgp.type'] } });
     sim.transmit({ packet, fromNode, iface: ifaceId, onArrive: (s, n, i) => dispatchFrame(s, n, i, packet) });

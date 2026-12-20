@@ -1,7 +1,7 @@
 import type { Localized, Packet, Row } from '../types.ts';
 import {
-  buildPacket, findLayer, layerFields, serializeFields, checksum16, ipToInt,
-  setField,
+  buildPacket, findLayer, layerFields, checksum16, ipToInt,
+  setField, packetContentBytes, recomputeEthernetFcs,
 } from '../packet.ts';
 import { packetDefs } from '../defs.ts';
 import type { Sim } from '../sim.ts';
@@ -101,23 +101,20 @@ function buildVxlanPacket(sim: Sim, opts: {
     ...innerSpecs,
   ];
   const packet = buildPacket(sim.packetId('vxlan'), specs);
-  // compute outer UDP checksum over pseudo-header + UDP + VXLAN + inner frame
+  // Compute outer UDP checksum over pseudo-header + the complete serialized UDP datagram
+  // (UDP header + VXLAN header + inner Ethernet frame + inner payload bytes).
   const udp = findLayer(packet, 'udp', 0)!;
-  const udpFields = layerFields(udp);
-  udpFields['udp.checksum'] = 0;
-  const udpBytes = serializeFields('udp', udpFields);
-  const tailStart = packet.layers.findIndex((l) => l.proto === 'vxlan');
-  const tailBytes: number[] = [];
-  for (let i = tailStart; i < packet.layers.length; i++) {
-    const layer = packet.layers[i];
-    tailBytes.push(...serializeFields(layer.defKey!, layerFields(layer)));
-    if (layer.proto === 'icmp') tailBytes.push(...payload);
-  }
+  const body = packetContentBytes(udp); // checksum is still 0 from buildPacket
   const src = ipToInt(opts.srcVtepIp), dst = ipToInt(opts.toVtepIp);
-  const pseudo = [(src >>> 24) & 255, (src >>> 16) & 255, (src >>> 8) & 255, src & 255, (dst >>> 24) & 255, (dst >>> 16) & 255, (dst >>> 8) & 255, dst & 255, 0, 17, ((udpBytes.length + tailBytes.length) >> 8) & 255, (udpBytes.length + tailBytes.length) & 255];
-  let sum = checksum16([...pseudo, ...udpBytes, ...tailBytes]);
+  const pseudo = [
+    (src >>> 24) & 255, (src >>> 16) & 255, (src >>> 8) & 255, src & 255,
+    (dst >>> 24) & 255, (dst >>> 16) & 255, (dst >>> 8) & 255, dst & 255,
+    0, 17, (body.length >> 8) & 255, body.length & 255,
+  ];
+  let sum = checksum16([...pseudo, ...body]);
   if (sum === 0) sum = 0xffff;
   setField(udp, 'udp.checksum', sum);
+  recomputeEthernetFcs(packet);
   return packet;
 }
 

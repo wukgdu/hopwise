@@ -1,6 +1,6 @@
 import type { Localized, Packet, Row } from '../types.ts';
 import { makeEthFrame, layerFields } from './helpers.ts';
-import { serializeFields, checksum16, ipToInt, intToIp, maskToPrefix, findLayer, setField, layerHeaderBytes } from '../packet.ts';
+import { serializeFields, checksum16, ipToInt, intToIp, maskToPrefix, findLayer, setField, layerHeaderBytes, recomputeEthernetFcs } from '../packet.ts';
 import { normalizePrefix } from '../tables.ts';
 import type { Sim } from '../sim.ts';
 import { dispatchFrame } from './dispatch.ts';
@@ -95,6 +95,7 @@ export function buildRipPacket(sim: Sim, srcIp: string, dstIp: string, srcMac: s
   let csum = checksum16([...pseudo, ...udpBytes, ...tail]);
   if (csum === 0) csum = 0xffff;
   setField(udp, 'udp.checksum', csum);
+  recomputeEthernetFcs(packet);
   return packet;
 }
 
