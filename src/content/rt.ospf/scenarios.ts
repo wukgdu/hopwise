@@ -42,6 +42,7 @@ export const chapter: ChapterModule = {
         {
           id: 'ospf.header', title: L('OSPF 公共首部 24 字节', 'OSPF 24-byte common header'),
           bind: { eventKind: 'net.tx', occurrence: 1 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: 'OSPF 直接运行在 IP 协议号 89 上。首部固定 24 字节：[[field:ospf.version]]=2、[[field:ospf.type]]、[[field:ospf.packetLen]]、[[field:ospf.routerId]]、[[field:ospf.areaId]]、[[field:ospf.checksum]]、[[field:ospf.auType]]、[[field:ospf.auth]]（64 位）。',
             en: 'OSPF runs directly over IP protocol 89. The header is 24 bytes: [[field:ospf.version|Version]]=2, [[field:ospf.type|Type]], [[field:ospf.packetLen|Packet Length]], [[field:ospf.routerId|Router ID]], [[field:ospf.areaId|Area ID]], [[field:ospf.checksum|Checksum]], [[field:ospf.auType|AuType]], and [[field:ospf.auth|Authentication]] (64 bits).',
@@ -53,6 +54,7 @@ export const chapter: ChapterModule = {
         {
           id: 'ospf.hello', title: L('Hello 报文与双向确认', 'Hello and bidirectional confirmation'),
           bind: { eventKind: 'net.tx', occurrence: 3 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: 'Hello 含 [[field:ospf.hello.helloInterval]]（示例 LAN 10 秒）、[[field:ospf.hello.priority]]、[[field:ospf.hello.deadInterval]]（常见 40 秒 = 4×Hello）、DR/BDR 与邻居列表。收到 Hello 但列表中没有自己 → Init；看到自己 → 2-Way。',
             en: 'Hello carries [[field:ospf.hello.helloInterval|HelloInterval]] (sample LAN 10 s), [[field:ospf.hello.priority|Rtr Pri]], [[field:ospf.hello.deadInterval|RouterDeadInterval]] (common 40 s = 4×Hello), DR/BDR and neighbor list. Hello received without self → Init; self listed → 2-Way.',
@@ -64,6 +66,7 @@ export const chapter: ChapterModule = {
         {
           id: 'ospf.exstart', title: L('ExStart：主从协商', 'ExStart: master/slave negotiation'),
           bind: { eventKind: 'proto.decision', occurrence: 1 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: '2-Way 后需要建立邻接的路由器进入 ExStart，发送空 DBD（I/M/MS 标志置位）。Router ID 较大者成为 Master；R2 的 2.2.2.2 大于 R1 的 1.1.1.1，所以 R2 为主。',
             en: 'Routers forming an adjacency enter ExStart and send empty DBDs (I/M/MS flags set). The higher Router ID becomes Master; R2 (2.2.2.2) beats R1 (1.1.1.1), so R2 is master.',
@@ -74,6 +77,7 @@ export const chapter: ChapterModule = {
         {
           id: 'ospf.exchange-loading', title: L('Exchange 与 Loading', 'Exchange and Loading'),
           bind: { eventKind: 'net.tx', occurrence: 9 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: 'Exchange 阶段用 DBD（类型 2）交换 LSDB 摘要（[[field:ospf.dbd.flags]]、[[field:ospf.dbd.seq]]、LSA 首部列表）。发现缺少的 LSA 后进入 Loading，用 LSR（类型 3）请求，路由器用 LSU（类型 4）泛洪并收到 LSAck（类型 5）确认。',
             en: 'In Exchange, DBDs (type 2) swap LSDB summaries ([[field:ospf.dbd.flags|Flags]], [[field:ospf.dbd.seq|DD Sequence]], LSA header list). Missing LSAs trigger Loading: LSR (type 3) requests, LSU (type 4) floods them, and LSAck (type 5) acknowledges.',
@@ -85,6 +89,7 @@ export const chapter: ChapterModule = {
         {
           id: 'ospf.full', title: L('进入 Full', 'Reach Full'),
           bind: { eventKind: 'proto.state', occurrence: 12 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: '所有请求的 LSA 已加载并确认后邻居进入 Full，LSDB 完全同步，邻接关系建立。邻居状态机状态为 Down/Init/2-Way/ExStart/Exchange/Loading/Full。',
             en: 'Once all requested LSAs are loaded and acknowledged the neighbor reaches Full, LSDBs are synchronized and the adjacency is complete. Neighbor states: Down/Init/2-Way/ExStart/Exchange/Loading/Full.',
@@ -284,6 +289,7 @@ export const chapter: ChapterModule = {
         {
           id: 'conv.withdraw', title: L('撤销不可达路由', 'Withdraw unreachable routes'),
           bind: { eventKind: 'table.remove', occurrence: 1 },
+          when: { fault: 'fault.r2r3.down', active: false },
           body: {
             zh: 'R2 路由表中经 R3 的 10.0.3.0/24 变为不可达，SPF 计算后将其从 RIB 删除（table.remove）；R1 同样无法经 R2 到达 R3 网段。',
             en: 'R2\'s route to 10.0.3.0/24 via R3 becomes unreachable, so SPF removes it from the RIB (table.remove); R1 likewise loses reachability to R3\'s subnet.',

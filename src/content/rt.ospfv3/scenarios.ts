@@ -37,6 +37,7 @@ export const chapter: ChapterModule = {
         {
           id: 'v3.header', title: L('OSPFv3 公共首部 16 字节', '16-byte OSPFv3 common header'),
           bind: { eventKind: 'net.tx', occurrence: 1 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: 'OSPFv3 直接封装在 IPv6 中（[[field:ipv6.nextHeader]]=89），首部只有 16 字节：[[field:ospfv3.version]]=3、[[field:ospfv3.type]]、[[field:ospfv3.packetLen]]、[[field:ospfv3.routerId]]、[[field:ospfv3.areaId]]、[[field:ospfv3.checksum]]、[[field:ospfv3.instanceId]]（同一链路多实例）和 [[field:ospfv3.reserved]]。相比 OSPFv2 的 24 字节首部，去掉了 AuType/Authentication，校验和改为 IPv6 上层校验和（含 IPv6 伪首部，Next Header=89）。',
             en: 'OSPFv3 is encapsulated directly in IPv6 ([[field:ipv6.nextHeader|Next Header]]=89) with a 16-byte header: [[field:ospfv3.version|Version]]=3, [[field:ospfv3.type|Type]], [[field:ospfv3.packetLen|Packet Length]], [[field:ospfv3.routerId|Router ID]], [[field:ospfv3.areaId|Area ID]], [[field:ospfv3.checksum|Checksum]], [[field:ospfv3.instanceId|Instance ID]] (multiple instances per link) and [[field:ospfv3.reserved|Reserved]]. Compared with the 24-byte OSPFv2 header, AuType/Authentication are gone and the checksum is the IPv6 upper-layer checksum with IPv6 pseudo-header (Next Header=89).',
@@ -48,6 +49,7 @@ export const chapter: ChapterModule = {
         {
           id: 'v3.hello', title: L('OSPFv3 Hello：链路本地地址与选项', 'OSPFv3 Hello: link-local addresses and Options'),
           bind: { eventKind: 'app.recv', occurrence: 1 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: 'OSPFv3 Hello 发往 AllSPFRouters 组播 ff02::5（Hop Limit 1），不含 IPv4 地址信息；固定字段包含 [[field:ospfv3.hello.interfaceId]]、[[field:ospfv3.hello.priority]]、24 位 [[field:ospfv3.hello.options]]（从 OSPFv2 LSA 首部移入）、[[field:ospfv3.hello.helloInterval]]、[[field:ospfv3.hello.deadInterval]]、DR/BDR Router ID 与邻居列表。路由器使用 IPv6 链路本地地址 fe80::/10 作为源地址。',
             en: 'OSPFv3 Hello is sent to AllSPFRouters multicast ff02::5 (Hop Limit 1) and carries no IPv4 address information; fixed fields include [[field:ospfv3.hello.interfaceId|Interface ID]], [[field:ospfv3.hello.priority|Rtr Priority]], the 24-bit [[field:ospfv3.hello.options|Options]] (moved from the OSPFv2 LSA header), [[field:ospfv3.hello.helloInterval|HelloInterval]], [[field:ospfv3.hello.deadInterval|RouterDeadInterval]], DR/BDR Router IDs and the neighbor list. Routers use IPv6 link-local fe80::/10 addresses as source.',
@@ -297,6 +299,7 @@ export const chapter: ChapterModule = {
         {
           id: 'v3conv.withdraw', title: L('SPF 重算并撤销不可达路由', 'SPF rerun withdraws unreachable routes'),
           bind: { eventKind: 'table.remove', occurrence: 1 },
+          when: { fault: 'fault.r2r3.down', active: false },
           body: {
             zh: '重新运行 SPF 后，R2 到 2001:db8:3::/64（H2 所在网络）以及 R1 经 R2 到 2001:db8:3::/64 的路由变为不可达，从 IPv6 RIB 中删除（table.remove）。',
             en: 'After rerunning SPF, R2\'s route to 2001:db8:3::/64 (H2\'s network) and R1\'s route to 2001:db8:3::/64 via R2 become unreachable and are removed from the IPv6 RIB (table.remove).',

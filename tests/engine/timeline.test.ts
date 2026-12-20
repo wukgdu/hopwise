@@ -110,6 +110,9 @@ describe('timeline folding, snapshots and seek', () => {
     expect(ev!.kind).toBe('net.tx');
     expect(eventsForStep(tl, { eventId: ev!.id })).toBe(ev);
     expect(eventsForStep(tl, { eventKind: 'net.rx', occurrence: 99 })).toBeTruthy();
+    expect(eventsForStep(tl, { eventKind: 'does.not.exist' })).toBeTruthy(); // runtime fallback anchors to the last event
+    expect(eventsForStep(tl, { eventKind: 'does.not.exist' }, { strict: true })).toBeUndefined();
+    expect(eventsForStep(tl, { eventId: 'missing' }, { strict: true })).toBeUndefined();
   });
 });
 

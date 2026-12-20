@@ -4,12 +4,13 @@ import {
   scenario, activeStep, stepIndex, nextStep, prevStep, highlight, setHighlight, clearHighlight,
   setDrawerTab, setDrawerCollapsed, setSelectedPacket, setSelectedNode, setSelectedTableKind,
   setSelectedMachine, simState, currentEvent, selectedPacket, selectedNode, drawerTab, timeline,
-  userSelectNode, userSelectTable, paramValues, faultValues,
+  userSelectNode, userSelectTable, paramValues, faultValues, visibleSteps, time, setTime,
 } from '../../app/store.ts';
 import { lang, pick, t } from '../../i18n/lang.ts';
 import { glossaryMap } from '../../i18n/glossary.ts';
 import { packetDefs, protocolDefs } from '../../engine/defs.ts';
 import { protoMeta, tableKindLabels } from '../../i18n/labels.ts';
+import { findPacketTimeTarget, findRowTimeTarget, findStateTimeTarget } from '../../app/focusTarget.ts';
 import type { FocusRef, Localized, ProtoId, TableKind } from '../../engine/types.ts';
 
 const MARKUP_RE = /\[\[(term|field|row|state|node|link|packet|param|mtu|fragmax):([^\]|]+)(?:\|([^\]]+))?\]\]/g;
@@ -97,16 +98,32 @@ function findMachineNode(machine: string): string | undefined {
 
 export function applyFocusRef(ref: FocusRef): void {
   setDrawerCollapsed(false);
+  const tl = timeline();
+  const now = time();
   switch (ref.type) {
     case 'field': {
-      const pid = findPacketWithField(ref.id);
+      let pid = findPacketWithField(ref.id);
+      if (!pid) {
+        const hit = findPacketTimeTarget(tl, now, (packet) => packet.layers.some((l) => l.fields.some((f) => f.id === ref.id)));
+        if (hit) {
+          setTime(hit.t, hit.eventId);
+          pid = hit.packetId;
+        }
+      }
       if (pid) setSelectedPacket(pid);
       setHighlight({ type: 'field', id: ref.id, packetId: pid });
       setDrawerTab('inspector');
       break;
     }
     case 'row': {
-      const nodeId = findRowNode(ref.table, ref.id);
+      let nodeId = findRowNode(ref.table, ref.id);
+      if (!nodeId) {
+        const hit = findRowTimeTarget(tl, now, ref.table, ref.id);
+        if (hit) {
+          setTime(hit.t, hit.eventId);
+          nodeId = hit.nodeId;
+        }
+      }
       if (nodeId) userSelectNode(nodeId);
       userSelectTable(ref.table);
       setHighlight({ type: 'row', table: ref.table, id: ref.id, nodeId });
@@ -114,7 +131,14 @@ export function applyFocusRef(ref: FocusRef): void {
       break;
     }
     case 'state': {
-      const nodeId = findMachineNode(ref.machine);
+      let nodeId = findMachineNode(ref.machine);
+      if (!nodeId) {
+        const hit = findStateTimeTarget(tl, now, ref.machine, ref.state);
+        if (hit) {
+          setTime(hit.t, hit.eventId);
+          nodeId = hit.nodeId;
+        }
+      }
       setSelectedMachine(ref.machine);
       if (nodeId) setSelectedNode(nodeId);
       setHighlight({ type: 'state', machine: ref.machine, state: ref.state, nodeId });
@@ -131,13 +155,24 @@ export function applyFocusRef(ref: FocusRef): void {
       break;
     }
     case 'packet': {
+      if (!simState()?.packets[ref.id]) {
+        const hit = findPacketTimeTarget(tl, now, (packet) => packet.id === ref.id);
+        if (hit) setTime(hit.t, hit.eventId);
+      }
       setSelectedPacket(ref.id);
       setHighlight({ type: 'packet', id: ref.id });
       setDrawerTab('inspector');
       break;
     }
     case 'layer': {
-      const pid = findPacketWithLayer(ref.proto);
+      let pid = findPacketWithLayer(ref.proto);
+      if (!pid) {
+        const hit = findPacketTimeTarget(tl, now, (packet) => packet.layers.some((l) => l.proto === ref.proto));
+        if (hit) {
+          setTime(hit.t, hit.eventId);
+          pid = hit.packetId;
+        }
+      }
       if (pid) setSelectedPacket(pid);
       setHighlight({ type: 'layer', proto: ref.proto, packetId: pid });
       setDrawerTab('inspector');
@@ -296,10 +331,10 @@ export default function ExplainPanel() {
 
   return (
     <aside class="explain-col" aria-label={t('explain')}>
-      <Show when={sc() && step()} fallback={<div class="stage-empty">{t('selectScenario')}</div>}>
+      <Show when={sc() && step()} fallback={<div class="stage-empty">{sc() ? t('noVisibleSteps') : t('selectScenario')}</div>}>
         <div class="explain-head">
           <div class="step-count">
-            {t('step')} {stepIndex() + 1} / {sc()!.steps.length} · {pick(sc()!.title)}
+            {t('step')} {stepIndex() + 1} / {visibleSteps().length} · {pick(sc()!.title)}
           </div>
           <h2 class="step-title">{pick(step()!.title)}</h2>
         </div>
@@ -329,7 +364,7 @@ export default function ExplainPanel() {
         </Show>
         <div class="explain-nav">
           <button class="btn" disabled={stepIndex() <= 0} onClick={() => prevStep()}>← {t('prevStep')}</button>
-          <button class="btn primary" disabled={stepIndex() >= sc()!.steps.length - 1} onClick={() => nextStep()}>{t('nextStep')} →</button>
+          <button class="btn primary" disabled={stepIndex() >= visibleSteps().length - 1} onClick={() => nextStep()}>{t('nextStep')} →</button>
         </div>
       </Show>
       <Show when={!sc()}>

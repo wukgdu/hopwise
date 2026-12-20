@@ -19,7 +19,7 @@ export type UiKey =
   | 'legendPacketVxlan' | 'legendVxlanHeader' | 'legendLinkLabel' | 'legendFieldHover' | 'legendRowActive'
   | 'legendTimelineNet' | 'legendTimelineTable' | 'legendTimelineProto' | 'legendTimelineDrop'
   | 'legendComputedBadge' | 'legendLayerColor' | 'legendStepTick' | 'legendTitle' | 'zoomIn' | 'zoomOut' | 'fitView'
-  | 'onboarding' | 'onboardingBack' | 'onboardingNext' | 'onboardingStart' | 'onboardingSkip';
+  | 'onboarding' | 'onboardingBack' | 'onboardingNext' | 'onboardingStart' | 'onboardingSkip' | 'noVisibleSteps';
 
 export const dict: Record<UiKey, Record<Lang, string>> = {
   appName: { zh: 'Hopwise · 逐跳', en: 'Hopwise' },
@@ -160,6 +160,7 @@ export const dict: Record<UiKey, Record<Lang, string>> = {
   onboardingNext: { zh: '下一步', en: 'Next' },
   onboardingStart: { zh: '开始探索', en: 'Get started' },
   onboardingSkip: { zh: '跳过，不再显示', en: "Skip, don't show again" },
+  noVisibleSteps: { zh: '当前参数或故障组合下没有可讲解步骤，可在底部时间轴查看事件。', en: 'No explanation steps apply to the current parameter/fault combination; inspect events on the timeline below.' },
 };
 
 export function translate(key: UiKey, lang: Lang): string {

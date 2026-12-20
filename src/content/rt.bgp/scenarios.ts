@@ -54,6 +54,7 @@ export const chapter: ChapterModule = {
         {
           id: 'bgp.hdr', title: L('BGP 公共首部 19 字节', 'BGP common header: 19 bytes'),
           bind: { eventKind: 'net.tx', occurrence: 1 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: 'BGP 运行在 TCP 179 端口（Type 5 ROUTE-REFRESH 另见 RFC 2918）。公共首部：[[field:bgp.marker]] 16 字节全 1、[[field:bgp.length]] 2 字节（19–4096）、[[field:bgp.type]] 1 字节（1 OPEN、2 UPDATE、3 NOTIFICATION、4 KEEPALIVE、5 ROUTE-REFRESH）。',
             en: 'BGP runs on TCP port 179 (type 5 ROUTE-REFRESH in RFC 2918). Common header: [[field:bgp.marker|Marker]] 16 octets all ones, [[field:bgp.length|Length]] 2 octets (19–4096), [[field:bgp.type|Type]] 1 octet (1 OPEN, 2 UPDATE, 3 NOTIFICATION, 4 KEEPALIVE, 5 ROUTE-REFRESH).',
@@ -396,6 +397,7 @@ export const chapter: ChapterModule = {
         {
           id: 'wd.remove', title: L('撤销 Adj-RIB-In 与 Loc-RIB', 'Withdraw from Adj-RIB-In and Loc-RIB'),
           bind: { eventKind: 'table.remove', occurrence: 1 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: 'R2 从该邻居的 Adj-RIB-In 删除前缀条目，重新运行选路；没有其他候选时 Loc-RIB 条目也移除，路由不可达。',
             en: 'R2 removes the prefix from that peer\'s Adj-RIB-In and reruns selection; with no other candidates the Loc-RIB entry is removed and the prefix becomes unreachable.',

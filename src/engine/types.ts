@@ -295,6 +295,16 @@ export interface ScriptAction {
   args: Record<string, unknown>;
 }
 
+export interface StepCondition {
+  param?: string;
+  equals?: string | number | boolean;
+  notEquals?: string | number | boolean;
+  in?: Array<string | number | boolean>;
+  /** Optional fault override condition (active defaults to true). */
+  fault?: string;
+  active?: boolean;
+}
+
 export interface ExplainStep {
   id: StepId;
   title: Localized;
@@ -303,6 +313,8 @@ export interface ExplainStep {
   focus: FocusRef[];
   drawer?: 'inspector' | 'tables' | 'fsm';
   notes?: Localized<string>;
+  /** Optional visibility condition for parameter variants; hidden steps are skipped by navigation and validation. */
+  when?: StepCondition;
 }
 
 export type FocusRef =

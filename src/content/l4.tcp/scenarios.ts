@@ -166,6 +166,7 @@ export const chapter: ChapterModule = {
         {
           id: 'rto.send', title: L('发送数据并启动重传定时器', 'Send data and start retransmission timer'),
           bind: { eventKind: 'proto.decision', occurrence: 1 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: 'PC-A 发送 seq=1001、100 字节数据，同时启动重传定时器（[[field:tcp.seq]] 占用的序号范围是 1001–1100）。',
             en: 'PC-A sends seq=1001 with 100 bytes of data and starts the retransmission timer ([[field:tcp.seq|sequence number]] 1001–1100).',
@@ -176,6 +177,7 @@ export const chapter: ChapterModule = {
         {
           id: 'rto.loss', title: L('数据段在链路丢失', 'Data segment lost on the link'),
           bind: { eventKind: 'net.drop', occurrence: 1 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: '该数据段在途中丢失（[[field:udp.dstPort]] 无意义，此处关注 TCP 段；丢弃事件记录原因 loss），服务端未收到因此不会发送 ACK。',
             en: 'The segment is lost in transit ([[field:udp.dstPort]] is irrelevant here; focus on TCP; net.drop records reason loss). The server receives nothing and sends no ACK.',
@@ -186,6 +188,7 @@ export const chapter: ChapterModule = {
         {
           id: 'rto.expire', title: L('RTO 到期重传', 'RTO expires and retransmits'),
           bind: { eventKind: 'proto.timer', occurrence: 2 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: '重传定时器到期仍未收到 ACK，PC-A 以相同序号重传同一数据段。TCP 用序号和累积确认保证幂等交付。',
             en: 'The retransmission timer expires without an ACK; PC-A retransmits the same data with the same sequence number. TCP uses sequence numbers and cumulative ACKs for idempotent delivery.',
@@ -197,6 +200,7 @@ export const chapter: ChapterModule = {
         {
           id: 'rto.ack', title: L('重传后收到 ACK', 'ACK received after retransmission'),
           bind: { eventKind: 'app.recv', occurrence: 8 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: '服务器收到重传段后回复 ACK，ack=1101 确认全部 100 字节；客户端停止定时器并推进发送窗口。',
             en: 'The server receives the retransmitted segment and replies ACK with ack=1101 acknowledging all 100 bytes; the client stops the timer and advances its window.',

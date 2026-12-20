@@ -52,6 +52,14 @@ describe('content validation', () => {
     expect(issues.some((i) => i.level === 'error' && i.message.includes('does not advance'))).toBe(true);
   });
 
+  it('strict variant validation catches active-only steps missing under passive LACP without when conditions', async () => {
+    const sc = structuredClone((await loadScenario('l2.lacp', 'lacp.negotiate'))!);
+    sc.id = 'lacp-strict-variant-test';
+    for (const step of sc.steps) if (step.id === 'lacp.pdu' || step.id === 'lacp.attached') delete step.when;
+    const issues = validateScenario(sc, { runFaults: true });
+    expect(issues.some((i) => i.level === 'error' && i.where.includes('lacp.mode=passive') && i.message.includes('bind does not resolve'))).toBe(true);
+  });
+
   it('every scenario has bilingual localized strings, rfc citations and no placeholders', async () => {
     const chapters = await loadAllChapters();
     const bad = /TODO|待补充|\bxxx\b/i;

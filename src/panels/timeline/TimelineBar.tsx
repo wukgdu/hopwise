@@ -1,7 +1,7 @@
 import { createMemo, For, Show } from 'solid-js';
 import {
   timeline, time, playing, speed, setSpeed, setPlayingState, nextEvent, prevEvent,
-  setTime, currentEvent, scenario,
+  setTime, currentEvent, scenario, visibleSteps,
 } from '../../app/store.ts';
 import { t } from '../../i18n/lang.ts';
 import { eventKindColors } from '../../i18n/labels.ts';
@@ -46,7 +46,7 @@ export default function TimelineBar() {
     const tl = timeline();
     const sc = scenario();
     if (!tl || !sc) return [];
-    return sc.steps.map((s, i) => {
+    return visibleSteps().map((s, i) => {
       const ev = eventsForStep(tl, s.bind);
       return ev ? { t: ev.t, i } : undefined;
     }).filter(Boolean) as Array<{ t: number; i: number }>;

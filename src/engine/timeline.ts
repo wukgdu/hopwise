@@ -519,12 +519,17 @@ export function adjacentEvent(tl: Timeline, currentId: string | undefined, t: nu
   return tl.events[nextIdx];
 }
 
-export function eventsForStep(tl: Timeline, bind: { eventId?: string; eventKind?: string; at?: number; occurrence?: number }): SimEvent | undefined {
+export function eventsForStep(
+  tl: Timeline,
+  bind: { eventId?: string; eventKind?: string; at?: number; occurrence?: number },
+  opts: { strict?: boolean } = {},
+): SimEvent | undefined {
   if (bind.eventId) return tl.events.find((e) => e.id === bind.eventId);
   let matches = tl.events;
   if (bind.eventKind) matches = matches.filter((e) => e.kind === bind.eventKind);
   if (bind.at !== undefined) matches = matches.filter((e) => e.t === bind.at);
   if (matches.length === 0) {
+    if (opts.strict) return undefined;
     // A destructive parameter/fault may prevent the expected event from ever happening.
     // Anchor the explanation step to the last available event instead of dropping to t=0.
     return tl.events.length > 0 ? tl.events[tl.events.length - 1] : undefined;

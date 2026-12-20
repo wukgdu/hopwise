@@ -2,6 +2,7 @@ import type { FocusRef, Localized, Row, Scenario, SimEvent, TableKind, Timeline 
 import { messageTypes, packetDefs, protocolDefs, RFC_PATTERN, stateMachines, fieldsBitSum, bgpPathAttributes } from './defs.ts';
 import { runScenario } from './sim.ts';
 import { eventsForStep, stateAt, type TimelineWithInitial } from './timeline.ts';
+import { isStepVisible } from './stepCondition.ts';
 import { glossaryMap } from '../i18n/glossary.ts';
 
 export interface ValidationIssue {
@@ -238,10 +239,42 @@ export function validateScenario(scenario: Scenario, opts: { runFaults?: boolean
     walkLocalized(step.title, `${where}.step.${step.id}.title`, issues);
     walkLocalized(step.body, `${where}.step.${step.id}.body`, issues);
     if (step.notes) walkLocalized(step.notes, `${where}.step.${step.id}.notes`, issues);
+    if (step.when) {
+      const cond = step.when;
+      if (cond.param === undefined && cond.fault === undefined) {
+        issues.push({ level: 'error', where: `${where}.step.${step.id}.when`, message: 'Step condition must reference a param or fault' });
+      }
+      if (cond.param !== undefined) {
+        const condParam = scenario.params.find((p) => p.id === cond.param);
+        if (!condParam) {
+          issues.push({ level: 'error', where: `${where}.step.${step.id}.when`, message: `Step condition references unknown param: ${cond.param}` });
+        } else if (cond.equals === undefined && cond.notEquals === undefined && !cond.in) {
+          issues.push({ level: 'error', where: `${where}.step.${step.id}.when`, message: 'Param condition has no comparison (equals/notEquals/in)' });
+        } else if (condParam.kind === 'select') {
+          const allowed = new Set((condParam.options ?? []).map((o) => o.value));
+          const vals = [
+            ...(cond.equals !== undefined ? [String(cond.equals)] : []),
+            ...(cond.notEquals !== undefined ? [String(cond.notEquals)] : []),
+            ...(cond.in ?? []).map(String),
+          ];
+          const bad = vals.find((v) => !allowed.has(v));
+          if (bad !== undefined) issues.push({ level: 'error', where: `${where}.step.${step.id}.when`, message: `Param condition value is not a select option: ${bad}` });
+        }
+      }
+      if (cond.fault !== undefined) {
+        if (!scenario.faults.some((f) => f.id === cond.fault)) {
+          issues.push({ level: 'error', where: `${where}.step.${step.id}.when`, message: `Step condition references unknown fault: ${cond.fault}` });
+        }
+        if (cond.active !== undefined && typeof cond.active !== 'boolean') {
+          issues.push({ level: 'error', where: `${where}.step.${step.id}.when`, message: 'Fault condition active must be boolean' });
+        }
+      }
+    }
+    if (!isStepVisible(step, scenario)) continue;
     if (!step.bind || (!step.bind.eventId && !step.bind.eventKind && step.bind.at === undefined)) {
       issues.push({ level: 'error', where: `${where}.step.${step.id}`, message: 'Step missing bind' });
     } else {
-      const ev = eventsForStep(tl, step.bind);
+      const ev = eventsForStep(tl, step.bind, { strict: true });
       if (!ev) {
         issues.push({ level: 'error', where: `${where}.step.${step.id}`, message: `bind does not resolve to any event: ${JSON.stringify(step.bind)}` });
       } else {
@@ -315,8 +348,10 @@ export function validateScenario(scenario: Scenario, opts: { runFaults?: boolean
           issues.push({ level: 'error', where: variantWhere, message: 'Empty timeline after variant run' });
           return;
         }
+        const variantCtx = { params: simOpts?.params ?? {}, faults: simOpts?.faultOverrides ?? {} };
         for (const step of scenario.steps) {
-          if (!eventsForStep(tl2, step.bind)) {
+          if (!isStepVisible(step, scenario, variantCtx)) continue;
+          if (!eventsForStep(tl2, step.bind, { strict: true })) {
             issues.push({ level: 'error', where: `${variantWhere}.step.${step.id}`, message: `bind does not resolve under variant: ${JSON.stringify(step.bind)}` });
           }
         }

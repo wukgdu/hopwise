@@ -3,6 +3,7 @@ import type { ChapterId, EventKind, FocusRef, Lang, ProtoId, Scenario, SimState,
 import { catalog, loadChapter, loadScenario } from '../content/catalog.ts';
 import { runScenario } from '../engine/sim.ts';
 import { adjacentEvent, eventCountAt, eventsForStep, stateAt } from '../engine/timeline.ts';
+import { isStepVisible } from '../engine/stepCondition.ts';
 import { lang, setLang, toggleLang } from '../i18n/lang.ts';
 
 export type Highlight =
@@ -90,20 +91,25 @@ export const currentEvent = createMemo(() => {
   return k > 0 ? tl.events[k - 1] : undefined;
 });
 
+export const visibleSteps = createMemo(() => {
+  const sc = scenario();
+  if (!sc) return [];
+  return sc.steps.filter((step) => isStepVisible(step, sc, { params: paramValues(), faults: faultValues() }));
+});
+
 export const stepTimes = createMemo<number[]>(() => {
   const tl = timeline();
-  const sc = scenario();
-  if (!tl || !sc) return [];
-  return sc.steps.map((step) => {
+  if (!tl) return [];
+  return visibleSteps().map((step) => {
     const ev = eventsForStep(tl, step.bind);
     return ev ? ev.t : 0;
   });
 });
 
 export const activeStep = createMemo(() => {
-  const sc = scenario();
-  if (!sc) return undefined;
-  return sc.steps[Math.min(Math.max(stepIndex(), 0), Math.max(0, sc.steps.length - 1))];
+  const steps = visibleSteps();
+  if (!steps.length) return undefined;
+  return steps[Math.min(Math.max(stepIndex(), 0), steps.length - 1)];
 });
 
 export function stepForTime(t: number): number {
@@ -157,10 +163,11 @@ export function setTime(t: number, explicitEventId?: string): void {
 export function goToStep(i: number): void {
   const sc = scenario();
   const tl = timeline();
-  if (!sc || !tl) return;
-  const idx = Math.max(0, Math.min(sc.steps.length - 1, i));
+  const steps = visibleSteps();
+  if (!sc || !tl || steps.length === 0) return;
+  const idx = Math.max(0, Math.min(steps.length - 1, i));
   setStepIndex(idx);
-  const step = sc.steps[idx];
+  const step = steps[idx];
   const ev = eventsForStep(tl, step.bind);
   if (ev) {
     setTime(ev.t, ev.id);
@@ -259,7 +266,7 @@ export function resetPlayerForTimeline(): void {
     const firstNode = sc.topology.nodes[0]?.id;
     setSelectedNode(firstNode);
     if (tl) {
-      const ev = eventsForStep(tl, sc.steps[0]?.bind ?? {});
+      const ev = eventsForStep(tl, visibleSteps()[0]?.bind ?? {});
       if (ev) {
         setTimeSignal(ev.t);
         setCurrentEventId(ev.id);

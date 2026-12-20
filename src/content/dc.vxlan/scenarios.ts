@@ -60,6 +60,7 @@ export const chapter: ChapterModule = {
         {
           id: 'vxlan.decap', title: L('解封装并检查 I 标志', 'Decapsulate and check I flag'),
           bind: { eventKind: 'app.recv', occurrence: 4 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: 'VTEP2 去掉外层 Eth/IP/UDP/VXLAN，得到原始内层以太网帧并交付本地 VNI 域。[[field:vxlan.flags]] 的 I 位必须为 1，否则丢弃。',
             en: 'VTEP2 strips outer Eth/IP/UDP/VXLAN, recovering the original inner Ethernet frame for the local VNI domain. The I bit in [[field:vxlan.flags|Flags]] must be 1 or the packet is dropped.',
