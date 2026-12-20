@@ -62,3 +62,12 @@
 - 按后续要求**不再生成 Bun 可执行程序**：已移除 `build:exe` 脚本、`server.ts`、`gen-assets.ts`、`src/generated/` 与 `hopwise` 二进制；目前只保留静态站点与单文件 HTML 两个出口。
 - `bun test`（当前 69 项）、`bun run validate`（0 errors/0 warnings）、`bun run build` / `build:single` 均已通过（不再生成 Bun 可执行程序）。
 - 过长时间线（TCP 2MSL 240s、OSPF Dead 40s、MAC 老化 300s）保留协议真实默认值，不篡改；通过步骤跳转/拖动/倍速观察。
+
+## 6. 评审问题修复记录
+
+- **IPv4 分片真实切分与重组**：按 MTU 截取真实 IPv4 载荷字节，首片携带 UDP 首部 + 开头数据，后续分片仅携带剩余数据（各片字段 `totalLen/bitLength/FCS` 一致）；目的主机按源/目的/标识/协议缓存并按偏移/MF 重组，收齐后只向上层交付一次 UDP；每个分片仅做一次 ARP 解析。
+- **性能与 seek**：`stateAt` 改为持久化 copy-on-write 增量折叠 + 按需 50 事件检查点，帧间仅构造浅层视图更新在途 `progress`；实测 stp/lacp 首次 217/322 ms → 约 16/10 ms，单次前进/后退约 0.06 ms，同 k 帧 0.00 ms。参数 Slider 用 `onChange` 预览 + `onChangeEnd` 才 rerun；rerun 保留播放时间/播放状态。
+- **载荷保留与 FCS/hex**：`Layer.payloadBytes` 随层保留并在 clone 中复制；`packetContentBytes`/Ethernet FCS/hex dump 覆盖完整载荷与嵌套层；校验和/转发改写后通过 `recomputeEthernetFcs` 重算 FCS。
+- **参数/故障下绑定稳健性**：`eventsForStep` 在破坏性故障导致目标事件不存在时回退到最后一个事件（不再落到 t=0）；校验器对每个 number min/max、select 每个选项、boolean true/false、每个故障单独运行并检查所有 step.bind 可解析；`arp.proxy` 关闭与 IPv4 TTL 超时产生明确的 `proto.decision`；正文支持 `[[param:id]]`/`[[mtu:link]]`/`[[fragmax:link]]` 动态取值（如 `fault.mtu400` 时 MTU=400、最大载荷=376）。
+- **状态/事件体积**：`state.packets` 保留在途包 + 最近 32 个包；字段静态双语元数据设为 non-enumerable（仍可直接访问，JSON 快照不重复）；事件 `data.packet` 改为 non-enumerable 引用 + `ev.packet` id（JSON 只留 id）；移除未使用的 `previousTimeline`。stp/lacp 终态 JSON 分别从约 1.46/2.82 MB 降至约 100/148 kB，events JSON 从约 3.18/5.77 MB 降至约 373/215 kB。
+- **低优先级细节**：README 场景总数/包体积/路由说明更新；`vite.config.ts` 设置 `chunkSizeWarningLimit: 600`（主包约 174 kB gzip / 537 kB raw）；全局快捷键忽略 `button/a/input/textarea/select/summary/contenteditable` 与修饰键，按钮上 Space 不再被播放拦截；移除 `validate.ts` 的 `ospf.neighbor` 特例并实现 `allScenarioRefs` 引用校验。
