@@ -69,12 +69,13 @@ bun run build:single # 单文件 HTML -> dist-single/index.html（Vite 内联方
 ## 4. 常见坑
 
 - 新增协议报文层时：确保 `packetDefs[key]` 的字段位宽（不含 `derived`/`trailer`）之和等于 `headerBits`；`validateProtocolDefinitions()` 会报错。
-- 交换机场景的 ARP/广播帧必须走 `dispatchFrame` 才能泛洪；不要在 ARP 里直接回调 `dispatchArpFrame`。
+- 交换机场景的 ARP/广播帧必须走 `dispatchFrame` 才能泛洪；不要在 ARP 里直接回调 `dispatchArpFrame`。交换机泛洪的 `floodVisited` 环路保护只在 L2 转发副本上显式设置，不能由 `clonePacket` 全局继承到 L3 转发包。
 - 场景里 `bgp.update` 的 `asPath` 对 eBGP 目标会自动前置本端 AS；iBGP 不前置。BGP 选路保留并列候选（只淘汰严格劣势者），不要误写 `candidates = [best]`。
+- 报文长度字段（IPv4 totalLen、IPv6 payloadLen、UDP length、OSPF/OSPFv3 Packet Length、BGP length）必须由实际序列化字节数推导（包含 `payloadBytes` 与嵌套层），构建后再修改校验和/TTL/MAC/Hop Limit 时必须重算对应校验和并调用 `recomputeEthernetFcs`（否则 FCS 会过期）。
 - `stateAt()` 每个事件会 fold 并 clone；seek 性能依赖 50 事件缓存，不要破坏 `TimelineWithInitial.initialState` 路径。
 - 场景时长可能因协议真实默认定时器较长（如 TCP 2MSL = 240s、OSPF Dead 40s、MAC 老化 300s）；不要为了演示擅自改数值而不注明——用步骤跳转/倍速/拖动。
 - IS-IS 演示帧的 EtherType 置 0 只是没有 LLC 层的占位简化（真实为 IEEE 802.3 LLC ISO-SAP 0xFE），状态/常量/TLV 仍以 RFC 1142/1195 为准；RIP/RIPv2/IS-IS 为后续追加的可选扩展，不要把它们混入需求主线四件套校验之外的虚构数值。
-- 单文件 HTML 使用 `scripts/build-single.ts` + Vite 内联插件（不是 `bun build --compile --target=browser`），这是需求 §15.1 允许的 fallback，原因记录在 README 交付说明。
+- 单文件 HTML 使用 `scripts/build-single.ts` + Vite 内联插件（不是 `bun build --compile --target=browser`），这是需求 §15.1 允许的 fallback，原因与出口说明记录在 `docs/NOTES.md` §5。
 
 ## 5. 提交前检查
 
@@ -86,4 +87,4 @@ bun run validate
 bun run build && bun run build:single
 ```
 
-并在 `docs/RFC-CHECK.md` / README 的验收清单中更新结果。不要删除或绕过 `tests/content/content.test.ts` 的校验。
+并在 `docs/RFC-CHECK.md` / `docs/NOTES.md` 更新核对与验收结果（README 面向外部用户，不记录内部验收细节）。不要删除或绕过 `tests/content/content.test.ts` 的校验。

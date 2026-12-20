@@ -349,7 +349,7 @@ export interface ProtocolDef {
   headerBits: number;
   trailerBits?: number;
   rfc: string;
-  /** human note for validation/README */
+  /** human note for validation/docs */
   layoutNote?: Localized;
 }
 

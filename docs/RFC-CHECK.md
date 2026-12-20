@@ -2,7 +2,7 @@
 
 > 依据需求文档 §7.1、§7.5、§12.3：所有类型号、位宽、端口号、默认定时器、状态名与选路顺序逐条对照原文核对并标注出处；与 RFC 冲突处以 RFC 为准并在本文件回报。
 >
-> **所有被引用 RFC 的索引在 [`docs/rfcs/README.md`](rfcs/README.md)；原文 `rfc*.txt` 已 gitignore，不随仓库分发，用 `bun run rfcs:download` 按需下载到 `docs/rfcs/`。** 本核对记录中的字段定义在 `src/engine/defs.ts`（单一数据源），内容场景在 `src/content/`，测试在 `tests/engine/constants.test.ts` 与 `tests/content/content.test.ts`。
+> **所有被引用 RFC 的索引在 [`docs/rfcs/README.md`](rfcs/README.md)；原文 `rfc*.txt` 已 gitignore，不随仓库分发，用 `bun run rfcs:download` 按需下载到 `docs/rfcs/`。** 本核对记录中的字段定义在 `src/engine/defs.ts`（单一数据源），内容场景在 `src/content/`，测试在 `tests/engine/constants.test.ts`、`tests/engine/protocols.test.ts` 与 `tests/content/content.test.ts`。
 
 ## 1. 与需求文档冲突 / 需回报的点
 
@@ -18,7 +18,7 @@
 | C8 | §11.4.2 TCP 首部 | Reserved(4)+Flags(8: CWR/ECE/.../FIN) | RFC 9293 §3.1 确认 `Reserved` 4 位、8 个控制位顺序 CWR, ECE, URG, ACK, PSH, RST, SYN, FIN（RFC 793 旧格式为 6 位保留+6 标志；需求按 RFC 9293 正确）。 | 按 RFC 9293 实现并引用 §3.1；MSL=2 分钟（§3.4.2）、TIME_WAIT=2×MSL（§3.6、§3.10.7.4/§3.10.8）。 |
 | C9 | §11.5.1 OSPFv3（可选） | 仅注明“OSPFv3：RFC 5340（可选）”，未给字段/场景 | RFC 5340 定义 16 字节首部、16 位 LS Type（0x2001/0x2002/0x2003/0x2004/0x4005/0x2007/0x0008/0x2009）、IPv6 上层校验和、ff02::5/ff02::6 组播与链路本地地址；无与需求冲突。 | 作为可选内容实现：新增 `ospfv3` 字段表、报文/LSA 类型表与 `ospf.v3-neighbor` 场景，出处见 2.6b。 |
 | C10 | IEEE 标准（STP/BPDU、LACP、802.1Q、802.3、LLDP） | 需求引 IEEE 802.1D/802.1AX/802.1Q/802.3/802.1AB | IEEE 标准正文受版权保护，未随仓库分发（docs/rfcs 仅保留 RFC 索引，原文按需下载）。本实现使用的 IEEE 数值按标准公开定义：802.1Q TPID 0x8100、PCP3/DEI1/VID12（1–4094）；802.1D 配置 BPDU 35 字节、BPDU Type 0x00/0x80、默认 Hello 2s/Max Age 20s/Forward Delay 15s、默认桥优先级 32768（步长 4096）、定时器字段单位 1/256s；802.1AX LACPDU subtype 1/version 1、Actor/Partner TLV 20 字节、Collector TLV 16 字节、Terminator 2 字节、总长 60 字节。LACP 端口状态机在界面/内容中明确标为“教学抽象（非标准枚举）”，标准本身使用 Activity/Timeout/Aggregation/Sync/Collecting/Distributing 状态位。 | 以标准号标注出处；不把教学抽象说成标准枚举。 |
-| C11 | 后续需求（IS-IS 场景） | —（需求未规定封装细节） | IS-IS 标准封装在 IEEE 802.3 LLC（DSAP/SSAP=ISO-SAP 0xFE，RFC 1142 常量表）中，而非 Ethernet II EtherType。 | 演示模型没有 LLC 层，`isis.ts` 中 EtherType 字段置 0 作为占位，并在讲解 notes 与 README 中明确说明该简化；PDU 字段、类型码、常量、TLV 与 SPF 均按 RFC 1142/1195 实现。 |
+| C11 | 后续需求（IS-IS 场景） | —（需求未规定封装细节） | IS-IS 标准封装在 IEEE 802.3 LLC（DSAP/SSAP=ISO-SAP 0xFE，RFC 1142 常量表）中，而非 Ethernet II EtherType。 | 演示模型没有 LLC 层，`isis.ts` 中 EtherType 字段置 0 作为占位，并在讲解 notes 与 `docs/NOTES.md` 中明确说明该简化；PDU 字段、类型码、常量、TLV 与 SPF 均按 RFC 1142/1195 实现。 |
 | C12 | 后续需求（RIP/RIPv2/IS-IS） | 需求 §11.7 只列 IS-IS(RFC 1142) 为可选，未列 RIP/RIPv2 | 用户后续明确要求补充 RIP、RIPv2、IS-IS；RIP/RIPv2 出处为 RFC 1058/2453，IS-IS IP 集成为 RFC 1195。 | 作为可选扩展章节 `rt.rip`、`rt.isis` 实现（不改变主线 15 章结构与范围声明），RFC 原文按索引通过 `bun run rfcs:download` 下载核对，核对见 2.6c/2.6d。 |
 
 ## 2. 逐条数值核对表
@@ -33,6 +33,7 @@
 | 配置 BPDU | 固定 35 字节（12 个字段：16+8+8+8+64+32+64+16+16+16+16+16 = 280 bit） | IEEE 802.1D | `packetDefs.bpdu`，`fieldsBitSum = 280` |
 | STP 默认定时器 | Hello 2s、Max Age 20s、Forward Delay 15s；BPDU 字段单位 1/256s（512/5120/3840） | IEEE 802.1D | 场景参数默认值与 BPDU 构建 |
 | BPDU 类型 | 0x00 Configuration BPDU、0x80 TCN BPDU；RSTP Version 0x02 | IEEE 802.1D | `messageTypes` / `buildBpduPacket` |
+| RSTP BPDU Flags | bit0 TC、bit1 Proposal、bits2–3 Role（00 Unknown、01 Alternate/Backup、10 Root、11 Designated）、bit4 Learning、bit5 Forwarding、bit6 Agreement、bit7 TCA；根桥指定端口示例 `0x3e`（Proposal + Designated + Learning + Forwarding） | IEEE 802.1D/802.1w | `packetDefs.bpdu` / `buildBpduPacket` / 测试 |
 | LACPDU | Slow Protocols EtherType 0x8809；Subtype 1、Version 1；Actor/Partner TLV 20B、Collector 16B、Terminator 2B；总 60 字节 | IEEE 802.1AX | `packetDefs.lacp`，`fieldsBitSum = 480` |
 
 ### 2.2 ARP（RFC 826 / 1027 / 5227）
@@ -55,10 +56,13 @@
 | Flags 位顺序 | 3 位：保留(R)、DF、MF（本实现整数 `0b010` 为 DF，`0b100` 为 MF） | RFC 791 §3.1 | 测试 `ipv4.fragment` |
 | Fragment Offset | 13 位，单位 8 字节 | RFC 791 §3.1 | `fragmentIPv4Packet` 测试 |
 | TTL | 8 位，每跳至少减 1，为 0 丢弃；首部校验和仅覆盖首部，TTL 变化须重算 | RFC 791 §3.1 | `handleIpv4Frame`、测试 |
-| 校验和 | 16 位一的补码和 | RFC 1071 | `checksum16` 测试 |
+| 校验和 | 16 位一的补码和；接收端校验 IPv4 首部、TCP/UDP 伪首部校验和，非法则丢弃并记录原因 | RFC 1071 / RFC 768 / RFC 9293 §3.1 | `checksum16` / `verifyTransportChecksum` / 测试 |
 | Protocol 号 | 1 ICMP、6 TCP、17 UDP、89 OSPF | RFC 791 §3.1 / RFC 792 / RFC 9293 / RFC 768 / RFC 2328 | `messageTypes` |
 | ICMP 类型 | Echo Reply 0、Destination Unreachable 3（Code 0 net/1 host/3 port/4 frag needed+DF）、Echo Request 8、Time Exceeded 11（Code 0 TTL expired） | RFC 792 | `messageTypes` / `icmp.*` 场景 |
 | 路由器 TTL/ICMP | TTL 到期丢弃并回 Time Exceeded；目的不可达回 Code 0/1/3 | RFC 792；RFC 1812 §5.3.1 / §4.3.3.1 | `handleIpv4Frame` / `sendIcmpError` |
+| ICMP 差错载荷 | 差错报文携带原 IP 首部 + 原数据前 64 bit（8 字节）；目的端重组后按原 UDP/TCP 首部交付 | RFC 792（Destination Unreachable / Time Exceeded 格式） | `originalIpHeaderAnd8` / 测试 |
+| ICMP Echo 回显 | Echo Reply（Type 0）原样回显 Echo Request 的 Identifier/Sequence 与数据部分 | RFC 792 | `handleIcmpFrame` / 测试 |
+| DF 超 MTU | 转发时 DF 置位且超过出接口 MTU：丢弃并回 ICMP Type 3 Code 4（Fragmentation Needed），Rest 低 16 位携带 Next-Hop MTU | RFC 791 §3.1 / RFC 792 / RFC 1191 §4 | `fragmentIPv4Packet` / 测试 |
 | CIDR/LPM | 最长前缀匹配 | RFC 4632 | `longestPrefixMatch` 测试 |
 
 ### 2.4 IPv6（RFC 8200 / 4291 / 4443 / 4861 / 4862）
@@ -81,7 +85,9 @@
 | TCP 选项 Kind | MSS 2(len4)、Window Scale 3(len3)、SACK 4、Timestamps 8(len10)、EOL 0、NOP 1 | RFC 9293 §3.1/§3.7.1；RFC 7323 §2.2/§3.2；RFC 2018 §2 | `tcpOptionKinds` |
 | TCP 状态名 | CLOSED/LISTEN/SYN_SENT/SYN_RCVD/ESTABLISHED/FIN_WAIT_1/FIN_WAIT_2/CLOSE_WAIT/CLOSING/LAST_ACK/TIME_WAIT | RFC 9293 §3.3.2 | `stateMachines['tcp.conn']` |
 | MSL / TIME_WAIT | MSL=2 分钟（工程选择）；主动关闭必须在 TIME_WAIT 等待 2×MSL = 4 分钟（240000ms） | RFC 9293 §3.4.2 / §3.6 / §3.10.7.4 / §3.10.8 | 场景默认 `tcp.mslMs=120000`，测试校验 240000ms |
-| 初始拥塞窗口 | SMSS>2190: min(4·SMSS, max(2·SMSS, 4380))；1095<SMSS≤2190: min(3·SMSS, max(3·SMSS,4380))；≤1095: 4·SMSS | RFC 5681 §3.1 | `tcp.congestion` 计算 1460→4380B≈3 MSS |
+| 初始拥塞窗口 | SMSS>2190: IW=2·SMSS；1095<SMSS≤2190: IW=3·SMSS；SMSS≤1095: IW=4·SMSS | RFC 5681 §3.1 | `initialCongestionWindow`；`tcp.congestion` 1460→4380B=3 MSS；边界 1095/1096/2190/2191 测试 |
+| RTO 超时退避 | 每次重传超时 RTO ← 2×RTO（可配上限）；达到最大重传次数停止；收到推进 ACK 时取消挂起的重传链 | RFC 6298 §2.5 / §5.5；RFC 9293 §3.8.1 | `tcp.retransmit` 300→600→1200→2400ms 测试；演示初值 `tcp.rtoMs` 为场景参数 |
+| CLOSING→TIME_WAIT | 同时关闭收到 FIN 后进入 CLOSING；收到对端 FIN 的 ACK 后进入 TIME_WAIT 并等待 2×MSL | RFC 9293 §3.3.2 Figure 13 | `handleTcpFrame` / 测试 |
 | 慢启动/拥塞避免 | 慢启动每 ACK cwnd += min(N,SMSS)；拥塞避免约 +1 SMSS/RTT | RFC 5681 §3.1 | 引擎/场景决策事件 |
 | 快速重传/恢复 | 3 个重复 ACK 触发；ssthresh=max(FlightSize/2,2·SMSS)；cwnd=ssthresh+3·SMSS；新 ACK 后 cwnd=ssthresh | RFC 5681 §3.2（式 4） | `tcp.congestion` 决策事件 |
 | DHCP 端口 | 客户端→服务器 67，服务器→客户端 68 | RFC 2131 §3 | `dhcp.ts` |
@@ -98,13 +104,13 @@
 | OSPF 首部 | 24 字节：Version8+Type8+PacketLength16+RouterID32+AreaID32+Checksum16+AuType16+Auth64 = 192 bit | RFC 2328 §A.3.1 | `packetDefs.ospf` |
 | IP 协议号 | 89 | RFC 2328 §A.1（Encapsulation） | `messageTypes` |
 | 报文类型 | 1 Hello、2 Database Description、3 Link State Request、4 Link State Update、5 Link State Acknowledgment | RFC 2328 §A.3.2–A.3.6 / §4.1 | `messageTypes.ospf` |
-| Hello 固定部分 | 44 字节（含 24 字节首部 + Netmask32+HelloInterval16+Options8+RtrPri8+DeadInterval32+DR32+BDR32） | RFC 2328 §A.3.2 | `packetDefs['ospf.hello']` |
+| Hello 固定部分 | 44 字节（含 24 字节首部 + Netmask32+HelloInterval16+Options8+RtrPri8+DeadInterval32+DR32+BDR32）；其后为可变长度邻居 Router ID 列表（每个 4 字节） | RFC 2328 §A.3.2 | `packetDefs['ospf.hello']`；`sendOspfPacket` 实际写入邻居载荷并按序列化字节计算 Packet Length/校验和 |
 | Hello/Dead | LAN 示例 Hello=10s；Dead 建议为 Hello 倍数（如 4 倍=40s），非 RFC 强制默认 | RFC 2328 §C.3 / §A.3.2 | 场景默认 10/40 并注明 |
 | 邻居状态 | Down / Init / 2-Way / ExStart / Exchange / Loading / Full | RFC 2328 §10.1 | `stateMachines['ospf.neighbor']` |
 | DR/BDR 选举 | 广播网络：优先级高者胜，平局 Router ID 大者胜；优先级 0 不参选；非抢占（已有 DR 不因后来更高优先级抢占） | RFC 2328 §9.1 / §9.4 | `electDr` / 测试非抢占 |
 | LSA 类型 | 1 Router-LSA（§12.4.1）、2 Network-LSA（§12.4.2）、3 Summary-LSA IP network（§12.4.3）、4 Summary-LSA ASBR（§12.4.3）、5 AS-external-LSA（§12.4.4）、7 NSSA-LSA（RFC 3101 §2.3） | RFC 2328 §12.4；RFC 3101 §2.3 | `messageTypes` 已按此修正类型 4/5 条款 |
 | 接口 cost | Router-LSA 的 metric 字段 16 位无符号；参考带宽/带宽公式与 100Mbit/s 默认属厂商实践 | RFC 2328 §A.4.2 | 参数与场景注明 |
-| SPF | 链路状态路由计算 Dijkstra 最短路径树 | RFC 2328 §16 | `runOspfSpf` / 场景 |
+| SPF | 链路状态路由计算 Dijkstra 最短路径树；路径开销按每跳出接口 cost 计算（双向可不同） | RFC 2328 §16 / §16.1 | `runOspfSpf` / `routerLinks` / 方向 cost 测试 |
 | LSDB 泛洪/老化 | 泛洪与 LSAck；LSA MaxAge 等 | RFC 2328 §13 / §14 | 场景决策与表事件 |
 
 ### 2.6b OSPFv3（可选，RFC 5340）
@@ -117,7 +123,7 @@
 | OSPFv3 版本号 | 3 | RFC 5340 §A.3.1 | `ospfv3.version` |
 | OSPFv3 报文类型 | 1 Hello、2 DBD、3 LSR、4 LSU、5 LSAck | RFC 5340 §A.3.1 / §A.3.2–A.3.6 | `messageTypes.ospfv3` |
 | OSPFv3 Hello 固定部分 | 36 字节 = 16 字节首部 + Interface ID 32 + Rtr Priority 8 + Options 24 + HelloInterval 16 + RouterDeadInterval 16 + DR ID 32 + BDR ID 32；邻居列表可变 | RFC 5340 §A.3.2 | `packetDefs['ospfv3.hello']`（288 bit） |
-| 封装 | 直接运行于 IPv6 之上，Next Header = 89；IPv6 上层校验和含 IPv6 伪首部；不定义分片，依赖 IPv6 分片 | RFC 5340 §A.1 / §A.3.1 | `ospfv3.ts`（伪首部长度取自 Packet Length） |
+| 封装 | 直接运行于 IPv6 之上，Next Header = 89；IPv6 上层校验和含 IPv6 伪首部；不定义分片，依赖 IPv6 分片；Packet Length/校验和按实际序列化首部与载荷计算 | RFC 5340 §A.1 / §A.3.1 | `ospfv3.ts`（含 Hello 邻居 Router ID 载荷；伪首部长度取自 Packet Length） |
 | 组播地址 | AllSPFRouters = ff02::5，AllDRouters = ff02::6；组播包 Hop Limit = 1 | RFC 5340 §A.1 | `ospfv3.ts` Hello 发送 |
 | 地址语义 | 使用 IPv6 链路本地地址 (fe80::/10) 作为 OSPF 源地址；Hello 不再携带 IPv4 地址信息 | RFC 5340 §2.5 / §2.7 / §A.3.2 | 场景 `ospf.v3-neighbor` 拓扑/讲解 |
 | Instance ID | 8 位，链路本地意义，接收时与接口 Instance ID 比较 | RFC 5340 §2.4 / §A.3.1 | `ospfv3.instanceId` |
@@ -179,7 +185,9 @@
 | 选路顺序 Phase 1/2 | 最高 LOCAL_PREF（Phase 1 偏好度）→ §9.1.2.2 a) 最短 AS_PATH（AS_SET 计 1）→ b) 最小 ORIGIN（IGP<EGP<INCOMPLETE）→ c) 同邻居 AS 最小 MED（缺失=0）→ d) eBGP 优于 iBGP → e) 最小 IGP cost 到 NEXT_HOP → f) 最小 BGP Identifier → g) 最小邻居地址 | RFC 4271 §9.1.1 / §9.1.2.2 | `selectBestPath` 逐条事件 + 测试 |
 | 路由分辨/环路 | 排除 AS_PATH 含本地 AS 的环路；NEXT_HOP 不可解析排除 | RFC 4271 §9.1.2 | `selectBestPath` eligibility |
 | IBGP 水平分割 | 从 iBGP 收到的路由不得分发给其他 iBGP 邻居（RR 除外） | RFC 4271 §9.2 | `advertiseBestPath` / 场景 |
-| 路由反射 | RR 反射 iBGP 路由，添加 ORIGINATOR_ID(9) 与 CLUSTER_LIST(10)；RR 忽略 ORIGINATOR_ID 等于自身 BGP Identifier 的路由 | RFC 4456（类型码 9/10，页 6） | `bgp.reflect` 场景 |
+| 路由反射 | RR 反射 iBGP 路由时添加 ORIGINATOR_ID(9) 与 CLUSTER_LIST(10)；CLUSTER_LIST 已含本地 Cluster ID 的路由按反射环路忽略并淘汰；不反射回 Originator；Phase 2 f) 可用 ORIGINATOR_ID 作为 BGP Identifier | RFC 4456 §8 / §9（类型码 9/10） | `selectBestPath` / `advertiseBestPath` / `bgp.reflect` 场景与环路测试 |
+| 撤销传播 | 候选为空时撤销 Loc-RIB，清理该前缀所有 Adj-RIB-Out 表项，并向每个曾通告该前缀的 Established 邻居发送携带 Withdrawn Routes 的 UPDATE | RFC 4271 §4.3 / §9.2 | `withdrawBestPath` / 链式撤销传播测试 |
+| LOCAL_PREF 范围 | iBGP UPDATE 携带 LOCAL_PREF；向 eBGP 邻居的 UPDATE 不包含 LOCAL_PREF（联邦场景除外） | RFC 4271 §5.1.5 | `encodePathAttributes` / BGP UPDATE 序列化测试 |
 
 ### 2.8 VXLAN / EVPN（RFC 7348 / 7432 / 9136）
 
@@ -209,5 +217,6 @@
 
 - `src/engine/defs.ts: fieldsBitSum` 与 `validateProtocolDefinitions()` 校验每个协议的字段位宽合计 = `headerBits`、字段 id 唯一、每条 `rfc` 非空且格式合法、状态机状态可达且无死状态。
 - `tests/engine/constants.test.ts` 对 ARP/IPv4/ICMP/IPv6/TCP/UDP/OSPF/BGP/VXLAN/EVPN/DHCP/STP/LACP 的关键数值逐项断言。
+- `tests/engine/protocols.test.ts` 覆盖协议行为回归（STP 环路保护/阻塞端口/链式 SPF、IPv4 分片重组与 DF→ICMP、BGP 撤销传播、OSPF/OSPFv3 长度与校验和、Ethernet FCS 等）。
 - `tests/content/content.test.ts` 校验全部场景双语、出处格式、引用可解析、无占位符、参数/故障重跑、时间线确定性。
 - `bun run validate` 打印 0 errors / 0 warnings。

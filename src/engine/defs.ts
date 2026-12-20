@@ -1,7 +1,7 @@
 // Single source of truth for protocol constants, header field layouts,
 // message type tables, state machines and RFC citations.
 // Every numeric value here was cross-checked against the RFC/standard text
-// (see docs/RFC-CHECK.md and README.md for the verification log).
+// (see docs/RFC-CHECK.md for the verification log and docs/NOTES.md for delivery notes).
 
 import type {
   Localized, MessageTypeDef, ProtoId, ProtocolDef, StateMachineDef,

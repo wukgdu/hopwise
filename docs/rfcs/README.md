@@ -13,7 +13,7 @@ bun scripts/download-rfcs.ts --delay 500      # 自定义请求间隔毫秒
 |---|---|---|
 | [RFC 768](rfc768.txt) | User Datagram Protocol | UDP 首部 8 字节、伪首部校验和、0 校验和语义 |
 | [RFC 791](rfc791.txt) | Internet Protocol | IPv4 首部 20 字节、TTL、分片/标志/偏移、首部校验和 |
-| [RFC 792](rfc792.txt) | Internet Control Message Protocol | ICMP 类型 0/3/8/11 与 Code、重定向/超时/不可达 |
+| [RFC 792](rfc792.txt) | Internet Control Message Protocol | ICMP 类型 0/3/8/11 与 Code、Echo 数据回显、差错携带原 IP 首部 + 64 bit 数据 |
 | [RFC 826](rfc826.txt) | An Ethernet Address Resolution Protocol | ARP 28 字节字段、OPER 1/2、合并/应答流程 |
 | [RFC 1027](rfc1027.txt) | Using ARP to Implement Transparent Subnet Gateways | 代理 ARP |
 | [RFC 1071](rfc1071.txt) | Computing the Internet Checksum | 16 位一的补码校验和算法 |
@@ -24,7 +24,7 @@ bun scripts/download-rfcs.ts --delay 500      # 自定义请求间隔毫秒
 | [RFC 2018](rfc2018.txt) | TCP Selective Acknowledgment Options | TCP SACK 选项 Kind 4 |
 | [RFC 2131](rfc2131.txt) | Dynamic Host Configuration Protocol | DHCP 报文格式、端口 67/68、DORA、中继与租期计时 |
 | [RFC 2132](rfc2132.txt) | DHCP Options and BOOTP Vendor Extensions | DHCP 选项 1/3/6/50/51/53/54 |
-| [RFC 2328](rfc2328.txt) | OSPF Version 2 | OSPF 首部 24 字节、报文类型 1–5、LSA 类型 1–5、邻居状态、DR 选举、泛洪、SPF、cost |
+| [RFC 2328](rfc2328.txt) | OSPF Version 2 | OSPF 首部 24 字节、报文类型 1–5、Hello 邻居列表、LSA 类型 1–5、邻居状态、DR 选举、泛洪、SPF 出接口 cost |
 | [RFC 2474](rfc2474.txt) | Definition of the Differentiated Services Field (DS Field) | IPv4 DSCP 6 位 |
 | [RFC 2918](rfc2918.txt) | Route Refresh Capability for BGP-4 | BGP 类型 5 ROUTE-REFRESH、AFI/SAFI 格式 |
 | [RFC 3101](rfc3101.txt) | The OSPF Not-So-Stubby Area (NSSA) Option | OSPF LSA 类型 7 |
@@ -41,8 +41,8 @@ bun scripts/download-rfcs.ts --delay 500      # 自定义请求间隔毫秒
 | [RFC 4862](rfc4862.txt) | IPv6 Stateless Address Autoconfiguration | SLAAC 流程 |
 | [RFC 5227](rfc5227.txt) | IPv4 Address Conflict Detection | ARP Announcement / 免费 ARP（§2.3） |
 | [RFC 5340](rfc5340.txt) | OSPF for IPv6 | IPv6 Next Header 89 / OSPFv3（可选） |
-| [RFC 5681](rfc5681.txt) | TCP Congestion Control | 慢启动、拥塞避免、快速重传/快速恢复、IW 公式 |
-| [RFC 6298](rfc6298.txt) | Computing TCP's Retransmission Timer | TCP RTO 计算（引用） |
+| [RFC 5681](rfc5681.txt) | TCP Congestion Control | 慢启动、拥塞避免、快速重传/快速恢复、IW 分段公式 |
+| [RFC 6298](rfc6298.txt) | Computing TCP's Retransmission Timer | TCP RTO 计算、超时指数退避（§5.5） |
 | [RFC 6793](rfc6793.txt) | BGP Support for Four-Octet Autonomous System (AS) Number Space | AS4_PATH(17)、AS4_AGGREGATOR(18) |
 | [RFC 7323](rfc7323.txt) | TCP Extensions for High Performance | Window Scale(Kind 3)、Timestamps(Kind 8) |
 | [RFC 7348](rfc7348.txt) | Virtual eXtensible Local Area Network (VXLAN) | VXLAN 头部 8 字节、UDP 4789、封装顺序、泛洪、MTU 限制 |
