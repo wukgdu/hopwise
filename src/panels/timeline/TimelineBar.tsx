@@ -21,6 +21,14 @@ export default function TimelineBar() {
   const duration = createMemo(() => Math.max(1, timeline()?.duration ?? 1));
   const eventTicks = createMemo(() => timeline()?.events ?? []);
 
+  const eventPos = createMemo(() => {
+    const tl = timeline();
+    const ev = currentEvent();
+    if (!tl || !ev) return { index: 0, total: tl?.events.length ?? 0 };
+    const i = tl.events.findIndex((e) => e.id === ev.id);
+    return { index: i >= 0 ? i + 1 : 0, total: tl.events.length };
+  });
+
   function tickShape(kind: string): { radius: string; width: string; height: string; transform?: string } {
     if (kind.startsWith('table')) return { radius: '2px', width: '4px', height: '10px' };
     if (kind.startsWith('proto')) return { radius: '2px', width: '4px', height: '10px', transform: 'translateX(-50%) rotate(45deg)' };
@@ -46,8 +54,13 @@ export default function TimelineBar() {
 
   return (
     <footer class="timeline-bar" aria-label={t('timelineAria')}>
-      <div style={{ display: 'flex', 'align-items': 'center', gap: '4px' }}>
-        <button class="icon-btn" title={`${t('prevEvent')} (←)`} aria-label={t('prevEvent')} onClick={() => prevEvent()}>◀◀</button>
+      <div style={{ display: 'flex', 'align-items': 'center', gap: '6px' }}>
+        <button
+          class="btn small"
+          title={`${t('prevEvent')} (←)`}
+          disabled={eventPos().index <= 1}
+          onClick={() => prevEvent()}
+        >← {t('prevEvent')}</button>
         <button
           class="icon-btn primary"
           style={{ 'border-color': 'var(--primary)' }}
@@ -57,7 +70,12 @@ export default function TimelineBar() {
         >
           {playing() ? '⏸' : '▶'}
         </button>
-        <button class="icon-btn" title={`${t('nextEvent')} (→)`} aria-label={t('nextEvent')} onClick={() => nextEvent()}>▶▶</button>
+        <button
+          class="btn small"
+          title={`${t('nextEvent')} (→)`}
+          disabled={eventPos().index >= eventPos().total}
+          onClick={() => nextEvent()}
+        >{t('nextEvent')} →</button>
       </div>
       <div class="timeline-track">
         <div class="timeline-events" aria-hidden="true">
@@ -116,6 +134,7 @@ export default function TimelineBar() {
         </div>
       </div>
       <div style={{ display: 'flex', 'align-items': 'center', gap: '8px' }}>
+        <span class="badge" title={t('event')}>{t('event')} {eventPos().index} / {eventPos().total}</span>
         <span class="badge" title={t('time')}>{fmtMs(time())} / {fmtMs(duration())}</span>
         <label style={{ display: 'flex', 'align-items': 'center', gap: '4px', 'font-size': '12px', color: 'var(--text-muted)' }}>
           {t('speed')}
