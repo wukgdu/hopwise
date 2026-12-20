@@ -50,6 +50,8 @@
 - **顶栏标识图例**：语言切换按钮左侧新增“图例/Legend”按钮，点击用 Kobalte Dialog 弹出标识图例窗口（协议层色条/缩写、节点形状与选中状态、链路 up/down/标签、报文与 VXLAN 封装、字段 hover/computed/选中行、表行增删改标记、时间轴事件形状、状态机 current/traversed/untraversed），内容随双语切换并带滚动。
 - **术语标记解析**：`ExplainPanel.renderMarkup` 在 `term` 分支处理后漏更新 `last = MARKUP_RE.lastIndex`，导致 `[[term:...]]` 原文在正文末尾重复泄漏；已在 `continue` 前同步游标修复，富文本只输出术语按钮与说明文字。
 - **报文检查器无顶部重复信息**：悬浮 tooltip 已展示字段名称/取值/描述/出处，锁定高亮字段时不再在检查器上方额外渲染 `.field-info` 重复信息块。
+- **步骤可见性与严格 bind 校验**：`ExplainStep` 新增可选 `when`（按参数值或故障激活状态隐藏步骤，如 `lacp.mode=active`、`fault.link.down` 关闭时）；`visibleSteps` 统一驱动讲解栏、步骤计数、时间轴 step 标记、步骤导航与无步骤提示。`eventsForStep(..., {strict:true})` 关闭缺事件回退；校验器默认时间线、参数变体与故障变体都按严格模式检查当前可见步骤，且对 `when` 引用做参数/故障存在性与取值校验。LACP passive 时隐藏 `lacp.pdu`/`lacp.attached`，其余步骤正文动态说明 passive 行为；破坏性故障下无事件可绑定的步骤也按 `fault` 条件隐藏，全部隐藏时讲解栏给出“无可见步骤，请看时间轴”提示。
+- **讲解引用点击兜底**：`applyFocusRef` 在当前时刻找不到字段/报文/表行/状态时，会通过 `focusTarget.ts` 在时间线事件中寻找最近的相关事件并跳转过去（保持高亮/选中），解决“先讲后发生/刚撤销对象”点击无反应的问题；`focusTarget.test.ts` 覆盖字段、已撤销路由行、未来状态迁移。
 - **拓扑端口标注**：`Stage.tsx` 在每条链路两端按节点形状（主机/交换机矩形、路由器圆、VTEP 六边形）计算边界点，绘制端口小圆点与带接口名的胶囊标签（来自 `topology.nodes[].ifaces[].name`，如 `eth0`/`p1`）；链路 hover/高亮时端口同步高亮。端口层 `pointer-events:none`，不阻挡节点、链路和报文点击。
 - **引导头部对齐**：`.k-dialog-title` 的后置 margin/line-height 会覆盖普通类，改用 `.onboarding-head .onboarding-slide-title` 重置并 flex 居中，确保“引导”徽标与标题垂直居中。
 - **首次访问使用引导**：初始化后自动弹出 4 页引导（舞台交互、步骤 vs 事件、回放/表视图/状态机、实验参数与辅助功能），支持上一步/下一步/关闭/“跳过，不再显示”；关闭或完成后把 `hopwise.onboarding.v1=dismissed` 写入 `localStorage`，后续不再自动弹出；顶栏新增“引导”按钮可手动重新打开（不受 dismissed 标记限制）。存储不可用或抛异常时安全降级，并有 `tests/app/onboarding.test.ts` 覆盖。
@@ -63,7 +65,7 @@
 - `bun run dev` 使用 `bun --bun x vite`（本环境无全局 `bunx`，等价于 `bunx --bun vite`）。
 - 单文件 HTML 使用 `scripts/build-single.ts` + Vite 内联插件 fallback（需求 §15.1 允许），不是 `bun build --compile --target=browser`；产物 `dist-single/index.html`。
 - 按后续要求**不再生成 Bun 可执行程序**：已移除 `build:exe` 脚本、`server.ts`、`gen-assets.ts`、`src/generated/` 与 `hopwise` 二进制；目前只保留静态站点与单文件 HTML 两个出口。
-- `bun test`（当前 103 项）、`bun run validate`（0 errors/0 warnings）、`bun run build` / `build:single` 均已通过（不再生成 Bun 可执行程序）。
+- `bun test`（当前 109 项）、`bun run validate`（0 errors/0 warnings）、`bun run build` / `build:single` 均已通过（不再生成 Bun 可执行程序）。
 - 过长时间线（TCP 2MSL 240s、OSPF Dead 40s、MAC 老化 300s）保留协议真实默认值，不篡改；通过步骤跳转/拖动/倍速观察。
 
 ## 6. 评审问题修复记录
@@ -83,5 +85,5 @@
   - OSPFv2 之前发送时 `stripMeta` 误删 `ospf.packetLen`，且 Hello 邻居列表未序列化；已按实际序列化字节计算 IPv4 totalLen/OSPF Packet Length/checksum，并在 Hello 载荷中写入 4 字节邻居 Router ID。OSPFv3 Hello 同样写入邻居 Router ID 并按实际字节计算长度/校验和。
   - FCS 统一：BGP/RIP/VXLAN 在构建后写入 TCP/UDP 校验和、IPv6 在写入 ICMPv6 校验和及逐跳改写 Hop Limit/MAC 后均调用 `recomputeEthernetFcs`；VXLAN 外层 UDP 校验和改为覆盖完整序列化 UDP 数据报（含内层帧与载荷）。
   - 修复 `makeEthFrame` 忽略外层 `payloadBytes` 以及 VLAN `taggedCopy`/`unitagCopy` 丢失 UDP 载荷的问题，保证 L2/VLAN 帧的 IPv4 totalLen、UDP length 与 FCS 一致。
-  - 全量 18 章 44 场景审计：Ethernet FCS、IPv4/IPv6/UDP/TCP/BGP/OSPF/OSPFv3 长度、IPv4/TCP/UDP/ICMP/ICMPv6/OSPF/OSPFv3 校验和、分片重组与 DF→ICMP 3/4 均无异常；`bun test` 103 项通过、`bun run validate` 0 errors/0 warnings。
+  - 全量 18 章 44 场景审计：Ethernet FCS、IPv4/IPv6/UDP/TCP/BGP/OSPF/OSPFv3 长度、IPv4/TCP/UDP/ICMP/ICMPv6/OSPF/OSPFv3 校验和、分片重组与 DF→ICMP 3/4 均无异常；`bun test` 109 项通过、`bun run validate` 0 errors/0 warnings。
 
