@@ -1,5 +1,5 @@
 import type { Localized, Packet } from '../types.ts';
-import { findLayer, layerFields } from '../packet.ts';
+import { findLayer, layerFields, verifyTransportChecksum } from '../packet.ts';
 import type { Sim } from '../sim.ts';
 import { sendIPv4L3 } from './ipv4.ts';
 import { payloadBytesForText } from './helpers.ts';
@@ -42,6 +42,11 @@ export function handleUdpFrame(sim: Sim, nodeId: string, ifaceId: string, packet
   const srcPort = Number(f['udp.srcPort']);
   const dstPort = Number(f['udp.dstPort']);
   const srcIp = ip ? String(layerFields(ip)['ipv4.src']) : '';
+  const dstIp = ip ? String(layerFields(ip)['ipv4.dst']) : '';
+  if (ip && !verifyTransportChecksum(udp, srcIp, dstIp, 17)) {
+    sim.emit('net.drop', { node: nodeId, iface: ifaceId, packet: packet.id, data: { packetId: packet.id, reason: 'bad-udp-checksum', src: srcIp, dst: dstIp } });
+    return;
+  }
   sim.emit('app.recv', {
     node: nodeId, iface: ifaceId, packet: packet.id,
     data: { action: 'udp.recv', srcPort, dstPort, srcIp, checksum: f['udp.checksum'] },

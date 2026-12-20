@@ -186,6 +186,13 @@ export function handleIpv4Frame(sim: Sim, nodeId: string, ifaceId: string, packe
   const ipLayer = findLayer(packet, 'ipv4', 0);
   if (!ipLayer) return;
   const fields = layerFields(ipLayer);
+  if (checksum16(serializeFields('ipv4', fields)) !== 0) {
+    sim.emit('net.drop', {
+      node: nodeId, iface: ifaceId, packet: packet.id,
+      data: { packetId: packet.id, reason: 'bad-ipv4-checksum', src: fields['ipv4.src'], dst: fields['ipv4.dst'] },
+    });
+    return;
+  }
   const dst = String(fields['ipv4.dst']);
   const src = String(fields['ipv4.src']);
   const node = sim.node(nodeId);

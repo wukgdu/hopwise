@@ -503,6 +503,22 @@ function intToIpBytes(n: number): number[] {
   return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
 }
 
+/** Verify an IPv4 TCP/UDP checksum over pseudo-header + transport header + payload. */
+export function verifyTransportChecksum(layer: Layer, srcIp: string, dstIp: string, proto: number): boolean {
+  const key = layer.proto === 'tcp' ? 'tcp' : 'udp';
+  const values = layerFields(layer);
+  const stored = Number(values[`${key}.checksum`] ?? 0);
+  if (key === 'udp' && stored === 0) return true; // RFC 768: checksum 0 means not computed
+  const body = packetContentBytes(layer);
+  const src = ipToInt(srcIp) >>> 0;
+  const dst = ipToInt(dstIp) >>> 0;
+  const pseudo = [
+    ...intToIpBytes(src), ...intToIpBytes(dst),
+    0, proto, ((body.length) >> 8) & 0xff, body.length & 0xff,
+  ];
+  return checksum16([...pseudo, ...body]) === 0;
+}
+
 export function recomputeTransportChecksum(layer: Layer, src: string, dst: string, payloadBytes: number[] = []): void {
   const proto = layer.proto === 'tcp' ? 'tcp' : layer.proto === 'udp' ? 'udp' : 'icmp';
   const protoNum = proto === 'tcp' ? 6 : proto === 'udp' ? 17 : 1;

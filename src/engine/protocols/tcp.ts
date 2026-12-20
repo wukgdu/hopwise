@@ -1,5 +1,5 @@
 import type { Localized, Packet, Row } from '../types.ts';
-import { findLayer, layerFields, clonePacket, setField, recomputeIPv4Checksum } from '../packet.ts';
+import { findLayer, layerFields, clonePacket, setField, recomputeIPv4Checksum, verifyTransportChecksum } from '../packet.ts';
 import { stateMachines } from '../defs.ts';
 import type { Sim } from '../sim.ts';
 import { sendIPv4L3 } from './ipv4.ts';
@@ -236,6 +236,10 @@ export function handleTcpFrame(sim: Sim, nodeId: string, ifaceId: string, packet
   const ipf = layerFields(ip);
   const srcIp = String(ipf['ipv4.src']);
   const dstIp = String(ipf['ipv4.dst']);
+  if (!verifyTransportChecksum(tcp, srcIp, dstIp, 6)) {
+    sim.emit('net.drop', { node: nodeId, iface: ifaceId, packet: packet.id, data: { packetId: packet.id, reason: 'bad-tcp-checksum', src: srcIp, dst: dstIp } });
+    return;
+  }
   const session = findSessionForPacket(sim, f, srcIp, dstIp);
   const flags = {
     syn: Number(f['tcp.syn']) === 1,

@@ -3,7 +3,9 @@ import { loadScenario } from '../../src/content/catalog.ts';
 import { Sim, runScenario } from '../../src/engine/sim.ts';
 import { stateAt, eventsForStep } from '../../src/engine/timeline.ts';
 import { buildPacket, findField, findLayer, layerFields, packetContentBytes, serializeFields } from '../../src/engine/packet.ts';
-import { fragmentIPv4Packet } from '../../src/engine/protocols/ipv4.ts';
+import { fragmentIPv4Packet, handleIpv4Frame } from '../../src/engine/protocols/ipv4.ts';
+import { handleUdpFrame } from '../../src/engine/protocols/udp.ts';
+import { setField } from '../../src/engine/packet.ts';
 import { VXLAN_OVERHEAD } from '../../src/engine/protocols/vxlan.ts';
 import { initialCongestionWindow, getSession as getTcpSession, sendTcpSegment, handleTcpFrame } from '../../src/engine/protocols/tcp.ts';
 
@@ -270,6 +272,39 @@ describe('ARP / IPv4 / ICMP / IPv6 / DHCP / UDP', () => {
     const un = await tlOf('l3.icmp', 'icmp.unreachable');
     expect(packetFieldsFromEvents(un.tl, 'icmp.type').map((x) => x.value)).toContain(3);
     expect(packetFieldsFromEvents(un.tl, 'icmp.code').map((x) => x.value)).toContain(3);
+  });
+
+  it('receive path drops IPv4/TCP/UDP packets with invalid checksums', async () => {
+    const base = (await loadScenario('l3.ipv4', 'ipv4.hop-by-hop'))!;
+    const sim = new Sim(base);
+    const ipPkt = buildPacket('bad-ip', [
+      { defKey: 'ethernet', values: { 'eth.dst': '00:11:00:00:00:01', 'eth.src': '00:aa:00:00:00:01', 'eth.type': 0x0800 } },
+      { defKey: 'ipv4', values: { 'ipv4.version': 4, 'ipv4.ihl': 5, 'ipv4.totalLen': 20, 'ipv4.id': 1, 'ipv4.flags': 0, 'ipv4.fragOffset': 0, 'ipv4.ttl': 64, 'ipv4.proto': 17, 'ipv4.src': '10.0.0.1', 'ipv4.dst': '10.0.0.2' } },
+    ]);
+    setField(findLayer(ipPkt, 'ipv4', 0)!, 'ipv4.checksum', 0x1234);
+    let before = sim.events.length;
+    handleIpv4Frame(sim, 'R1', 'eth1', ipPkt);
+    expect(sim.events.slice(before).some((e) => e.kind === 'net.drop' && e.data.reason === 'bad-ipv4-checksum')).toBe(true);
+
+    const udpPkt = buildPacket('bad-udp', [
+      { defKey: 'ethernet', values: { 'eth.dst': '00:11:00:00:00:01', 'eth.src': '00:aa:00:00:00:01', 'eth.type': 0x0800 } },
+      { defKey: 'ipv4', values: { 'ipv4.version': 4, 'ipv4.ihl': 5, 'ipv4.totalLen': 32, 'ipv4.id': 2, 'ipv4.flags': 0, 'ipv4.fragOffset': 0, 'ipv4.ttl': 64, 'ipv4.proto': 17, 'ipv4.src': '10.0.0.1', 'ipv4.dst': '10.0.0.2' } },
+      { defKey: 'udp', values: { 'udp.srcPort': 50000, 'udp.dstPort': 9, 'udp.length': 12, 'udp.checksum': 0 }, payloadBytes: [1, 2, 3, 4] },
+    ]);
+    setField(findLayer(udpPkt, 'udp', 0)!, 'udp.checksum', 0x1234);
+    before = sim.events.length;
+    handleUdpFrame(sim, 'PC-A', 'eth0', udpPkt);
+    expect(sim.events.slice(before).some((e) => e.kind === 'net.drop' && e.data.reason === 'bad-udp-checksum')).toBe(true);
+
+    const tcpPkt = buildPacket('bad-tcp', [
+      { defKey: 'ethernet', values: { 'eth.dst': '00:11:00:00:00:01', 'eth.src': '00:aa:00:00:00:01', 'eth.type': 0x0800 } },
+      { defKey: 'ipv4', values: { 'ipv4.version': 4, 'ipv4.ihl': 5, 'ipv4.totalLen': 40, 'ipv4.id': 3, 'ipv4.flags': 0, 'ipv4.fragOffset': 0, 'ipv4.ttl': 64, 'ipv4.proto': 6, 'ipv4.src': '10.0.0.1', 'ipv4.dst': '10.0.0.2' } },
+      { defKey: 'tcp', values: { 'tcp.srcPort': 40000, 'tcp.dstPort': 80, 'tcp.seq': 1, 'tcp.ackNum': 0, 'tcp.dataOffset': 5, 'tcp.reserved': 0, 'tcp.cwr': 0, 'tcp.ece': 0, 'tcp.urg': 0, 'tcp.ack': 0, 'tcp.psh': 0, 'tcp.rst': 0, 'tcp.syn': 1, 'tcp.fin': 0, 'tcp.window': 65535, 'tcp.checksum': 0, 'tcp.urgent': 0 } },
+    ]);
+    setField(findLayer(tcpPkt, 'tcp', 0)!, 'tcp.checksum', 0x1234);
+    before = sim.events.length;
+    handleTcpFrame(sim, 'PC-A', 'eth0', tcpPkt);
+    expect(sim.events.slice(before).some((e) => e.kind === 'net.drop' && e.data.reason === 'bad-tcp-checksum')).toBe(true);
   });
 
   it('IPv6: ND NS/NA, SLAAC address generation, hop limit decrement', async () => {
