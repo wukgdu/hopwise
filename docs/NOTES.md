@@ -50,6 +50,8 @@
 - **顶栏标识图例**：语言切换按钮左侧新增“图例/Legend”按钮，点击用 Kobalte Dialog 弹出标识图例窗口（协议层色条/缩写、节点形状与选中状态、链路 up/down/标签、报文与 VXLAN 封装、字段 hover/computed/选中行、表行增删改标记、时间轴事件形状、状态机 current/traversed/untraversed），内容随双语切换并带滚动。
 - **术语标记解析**：`ExplainPanel.renderMarkup` 在 `term` 分支处理后漏更新 `last = MARKUP_RE.lastIndex`，导致 `[[term:...]]` 原文在正文末尾重复泄漏；已在 `continue` 前同步游标修复，富文本只输出术语按钮与说明文字。
 - **报文检查器无顶部重复信息**：悬浮 tooltip 已展示字段名称/取值/描述/出处，锁定高亮字段时不再在检查器上方额外渲染 `.field-info` 重复信息块。
+- **拓扑端口标注**：`Stage.tsx` 在每条链路两端按节点形状（主机/交换机矩形、路由器圆、VTEP 六边形）计算边界点，绘制端口小圆点与带接口名的胶囊标签（来自 `topology.nodes[].ifaces[].name`，如 `eth0`/`p1`）；链路 hover/高亮时端口同步高亮。端口层 `pointer-events:none`，不阻挡节点、链路和报文点击。
+- **引导头部对齐**：`.k-dialog-title` 的后置 margin/line-height 会覆盖普通类，改用 `.onboarding-head .onboarding-slide-title` 重置并 flex 居中，确保“引导”徽标与标题垂直居中。
 - **首次访问使用引导**：初始化后自动弹出 4 页引导（舞台交互、步骤 vs 事件、回放/表视图/状态机、实验参数与辅助功能），支持上一步/下一步/关闭/“跳过，不再显示”；关闭或完成后把 `hopwise.onboarding.v1=dismissed` 写入 `localStorage`，后续不再自动弹出；顶栏新增“引导”按钮可手动重新打开（不受 dismissed 标记限制）。存储不可用或抛异常时安全降级，并有 `tests/app/onboarding.test.ts` 覆盖。
 - **顶栏“关于”弹窗**：主题切换按钮右侧新增“ⓘ 关于/About”按钮，Kobalte Dialog 展示一两句项目简介与项目地址链接 `https://github.com/wukgdu/hopwise`（新窗口打开并带 `rel=noopener noreferrer`），标题栏固定、内容中英双语。
 - **布局固定**：舞台/讲解栏宽度在宽屏稳定，图例置于 SVG 图外底部，不遮挡节点；最小字号 12px，面板背景使用中性色。

@@ -23,6 +23,55 @@ function linkEndpoints(sc: any, linkId: string | undefined, fromNode: string | u
   return l.a.node === fromNode ? { a: A, b: B } : { a: B, b: A };
 }
 
+interface PortGeometry {
+  nodeLabel: string;
+  iface: string;
+  dotX: number;
+  dotY: number;
+  cx: number;
+  cy: number;
+  w: number;
+}
+
+function edgePort(sc: any, link: any, side: 'a' | 'b'): PortGeometry | undefined {
+  const ep = side === 'a' ? link.a : link.b;
+  const peer = side === 'a' ? link.b : link.a;
+  const node = sc?.topology?.nodes?.find((n: any) => n.id === ep.node);
+  if (!node) return undefined;
+  const from = nodePos(sc, ep.node);
+  const to = nodePos(sc, peer.node);
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  let r = 32;
+  if (node.kind === 'router') r = 28;
+  else if (node.kind === 'vtep') r = 30;
+  else {
+    const hw = node.kind === 'host' ? 34 : 30;
+    const hh = node.kind === 'host' ? (uy < 0 ? 24 : 16) : (uy < 0 ? 24 : 18);
+    r = Math.min(hw / Math.max(Math.abs(ux), 1e-6), hh / Math.max(Math.abs(uy), 1e-6));
+  }
+  r += 1;
+  const dotX = from.x + ux * r;
+  const dotY = from.y + uy * r;
+  const cx = dotX + ux * 20 + uy * 14;
+  const cy = dotY + uy * 20 - ux * 14;
+  const iface = String(node.ifaces?.find((i: any) => i.id === ep.iface)?.name ?? ep.iface ?? '');
+  const w = Math.max(28, iface.length * 7 + 10);
+  return { nodeLabel: String(node.label ?? node.id), iface, dotX, dotY, cx, cy, w };
+}
+
+function linkPorts(sc: any, link: any): PortGeometry[] {
+  const out: PortGeometry[] = [];
+  const a = edgePort(sc, link, 'a');
+  const b = edgePort(sc, link, 'b');
+  if (a) out.push(a);
+  if (b) out.push(b);
+  return out;
+}
+
 function packetProto(p: PacketState): ProtoId {
   if (p.layers.some((l) => l.proto === 'vxlan')) return 'vxlan';
   const inner = [...p.layers].reverse().find((l) => l.proto !== 'ethernet' && l.proto !== 'vlan' && l.proto !== 'vxlan');
@@ -378,6 +427,41 @@ export default function Stage() {
                     <text x="28" y="-8" fill="var(--danger)" font-size="12">✕</text>
                   </Show>
                   <title>{`${nodeKindLabel(n.kind)} ${n.label}`}</title>
+                </g>
+              );
+            }}
+          </For>
+          {/* link endpoint ports */}
+          <For each={sc()!.topology.links}>
+            {(l) => {
+              const hl = () => isLinkHighlighted(l.id) || hoverLink() === l.id;
+              return (
+                <g pointer-events="none">
+                  <For each={linkPorts(sc(), l)}>
+                    {(p) => (
+                      <g>
+                        <circle
+                          cx={p.dotX} cy={p.dotY} r="3"
+                          fill="var(--surface)"
+                          stroke={hl() ? 'var(--highlight)' : 'var(--text-muted)'}
+                          stroke-width="1.5"
+                        />
+                        <rect
+                          x={p.cx - p.w / 2} y={p.cy - 8}
+                          width={p.w} height="16" rx="4"
+                          fill="var(--surface)" opacity="0.96"
+                          stroke={hl() ? 'var(--highlight)' : 'var(--border)'}
+                          stroke-width="0.75"
+                        />
+                        <text
+                          x={p.cx} y={p.cy + 4}
+                          text-anchor="middle" font-size="12"
+                          fill={hl() ? 'var(--highlight)' : 'var(--text-muted)'}
+                        >{p.iface}</text>
+                        <title>{`${p.nodeLabel} · ${p.iface}`}</title>
+                      </g>
+                    )}
+                  </For>
                 </g>
               );
             }}
