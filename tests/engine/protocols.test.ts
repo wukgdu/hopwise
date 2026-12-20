@@ -137,6 +137,33 @@ describe('ARP / IPv4 / ICMP / IPv6 / DHCP / UDP', () => {
     expect(fragDecisions[0].data.mf).toBe(true);
     expect(fragDecisions[1].data.offsetBytes % 8).toBe(0);
     expect(fragDecisions.some((e) => e.data.mf === false)).toBe(true);
+    // Real fragmentation: truncated payload bytes per fragment, UDP header only in first fragment
+    const fragPackets = new Map<string, any>();
+    for (const ev of frag.tl.events) {
+      const pkt = ev.data?.packet;
+      if (pkt && /-f\d+$/.test(pkt.id) && !fragPackets.has(pkt.id)) fragPackets.set(pkt.id, pkt);
+    }
+    const fp = [...fragPackets.values()].sort((a, b) => a.id.localeCompare(b.id));
+    expect(fp.length).toBe(3);
+    expect(fp.map((p) => findLayer(p, 'ipv4', 0)!.bitLength / 8)).toEqual([596, 596, 136]);
+    expect(fp.map((p) => p.layers.map((l: any) => l.proto))).toEqual([
+      ['ethernet', 'ipv4', 'udp'],
+      ['ethernet', 'ipv4'],
+      ['ethernet', 'ipv4'],
+    ]);
+    expect(findLayer(fp[0], 'udp', 0)!.payloadBytes!.length).toBe(568);
+    expect(findLayer(fp[1], 'ipv4', 0)!.payloadBytes!.length).toBe(576);
+    expect(findLayer(fp[2], 'ipv4', 0)!.payloadBytes!.length).toBe(116);
+    const reassembledEv = frag.tl.events.find((e) => e.kind === 'proto.decision' && e.data.kind === 'ipv4.reassemble');
+    expect(reassembledEv?.data.fragments).toBe(3);
+    expect(reassembledEv?.data.totalBytes).toBe(1268);
+    const udpRecv = frag.tl.events.filter((e) => e.kind === 'app.recv' && e.data.action === 'udp.recv');
+    expect(udpRecv.length).toBe(1);
+    expect(udpRecv[0].node).toBe('PC-B');
+    const reassembled = frag.tl.events.find((e) => e.data?.packet?.id === reassembledEv!.packet)?.data.packet;
+    expect(reassembled).toBeTruthy();
+    expect(findLayer(reassembled, 'udp', 0)!.payloadBytes!.length).toBe(1260);
+    expect(findLayer(reassembled, 'ipv4', 0)!.bitLength).toBe((20 + 8 + 1260) * 8);
   });
 
   it('ICMP: ping Echo 8/0, traceroute Time Exceeded 11, unreachable Type 3', async () => {

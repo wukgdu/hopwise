@@ -2,6 +2,7 @@ import type { Localized, Packet } from '../types.ts';
 import {
   buildPacket, clonePacket, findField, findLayer, layerFields, setField,
   sameSubnet, recomputeIPv4Checksum, recomputeEthernetFcs, intToIp, ipToInt, checksum16, serializeFields,
+  packetContentBytes, layerHeaderBytes,
 } from '../packet.ts';
 import { packetDefs } from '../defs.ts';
 import type { Sim } from '../sim.ts';
@@ -190,6 +191,7 @@ export function handleIpv4Frame(sim: Sim, nodeId: string, ifaceId: string, packe
   const node = sim.node(nodeId);
   const isLocal = node.ifaces.some((i) => i.ip === dst) || dst === '255.255.255.255' || (node.kind === 'router' && (dst.startsWith('224.') || dst.startsWith('239.')));
   if (isLocal) {
+    if (tryReassemble(sim, nodeId, ifaceId, packet, ipLayer, fields)) return;
     deliverLocal(sim, nodeId, ifaceId, packet, ipLayer);
     return;
   }
@@ -249,6 +251,7 @@ export function handleIpv4Frame(sim: Sim, nodeId: string, ifaceId: string, packe
   const fwdIp = findLayer(fwd, 'ipv4', 0)!;
   setField(fwdIp, 'ipv4.ttl', ttl - 1);
   recomputeIPv4Checksum(fwdIp);
+  recomputeEthernetFcs(fwd);
   // fragmentation check against link MTU
   const linkInfo = sim.linkForIface(nodeId, outIfaceKey);
   const mtu = linkInfo?.link.mtu ?? 1500;
@@ -256,23 +259,25 @@ export function handleIpv4Frame(sim: Sim, nodeId: string, ifaceId: string, packe
   if (totalLen > mtu) {
     const fragments = fragmentIPv4Packet(sim, fwd, mtu, nodeId);
     if (fragments.length === 0) return;
-    for (const frag of fragments) {
-      resolveArp(sim, nodeId, dst, (dstMac) => {
+    resolveArp(sim, nodeId, dst, (dstMac) => {
+      for (const frag of fragments) {
         const eth = frag.layers[0];
         setField(eth, 'eth.dst', dstMac);
         setField(eth, 'eth.src', sim.macOf(nodeId, outIfaceKey));
+        recomputeEthernetFcs(frag);
         sim.transmit({
           packet: frag, fromNode: nodeId, iface: outIfaceKey,
           onArrive: (s, n, i) => dispatchFrame(s, n, i, frag),
         });
-      });
-    }
+      }
+    });
     return;
   }
   resolveArp(sim, nodeId, dst, (dstMac) => {
     const eth = fwd.layers[0];
     setField(eth, 'eth.dst', dstMac);
     setField(eth, 'eth.src', sim.macOf(nodeId, outIfaceKey));
+    recomputeEthernetFcs(fwd);
     sim.transmit({
       packet: fwd, fromNode: nodeId, iface: outIfaceKey,
       onArrive: (s, n, i) => dispatchFrame(s, n, i, fwd),
@@ -280,8 +285,21 @@ export function handleIpv4Frame(sim: Sim, nodeId: string, ifaceId: string, packe
   });
 }
 
+function ipv4PayloadOf(ip: import('../types.ts').Layer): number[] {
+  if (ip.payload) return packetContentBytes(ip.payload);
+  return ip.payloadBytes ? [...ip.payloadBytes] : [];
+}
+
+function layerSpecOf(layer: import('../types.ts').Layer): { defKey: string; values: Record<string, number | string> } {
+  const values = layerFields(layer);
+  if (layer.proto === 'ethernet') delete values['eth.fcs'];
+  return { defKey: layer.defKey ?? layer.proto, values };
+}
+
 export function fragmentIPv4Packet(sim: Sim, packet: Packet, mtu: number, nodeId: string): Packet[] {
-  const ip = findLayer(packet, 'ipv4', 0)!;
+  const ipIndex = packet.layers.findIndex((l) => l.proto === 'ipv4');
+  if (ipIndex < 0) return [packet];
+  const ip = packet.layers[ipIndex];
   const fields = layerFields(ip);
   const totalLen = Number(fields['ipv4.totalLen']);
   if (totalLen <= mtu) return [packet];
@@ -292,12 +310,20 @@ export function fragmentIPv4Packet(sim: Sim, packet: Packet, mtu: number, nodeId
     return [];
   }
   const headerLen = Number(fields['ipv4.ihl']) * 4 || 20;
-  const payloadLen = totalLen - headerLen;
+  const payloadLen = Math.max(0, totalLen - headerLen);
   const maxPayload = Math.floor((mtu - headerLen) / 8) * 8;
   if (maxPayload <= 0) {
     sim.emit('net.drop', { node: nodeId, packet: packet.id, data: { packetId: packet.id, reason: 'mtu-too-small', mtu } });
     return [];
   }
+  // Real payload bytes: first fragment carries the transport header (e.g. UDP 8 bytes),
+  // later fragments carry only the remaining data bytes.
+  let rawPayload = ipv4PayloadOf(ip);
+  if (rawPayload.length < payloadLen) rawPayload = [...rawPayload, ...new Array(payloadLen - rawPayload.length).fill(0)];
+  else if (rawPayload.length > payloadLen) rawPayload = rawPayload.slice(0, payloadLen);
+  const transport = ip.payload;
+  const transportHeaderLen = transport ? layerHeaderBytes(transport).length : 0;
+  const outerSpecs = packet.layers.slice(0, ipIndex).map(layerSpecOf);
   const frags: Packet[] = [];
   const baseOffset = Number(fields['ipv4.fragOffset']) * 8;
   let offset = 0;
@@ -305,12 +331,23 @@ export function fragmentIPv4Packet(sim: Sim, packet: Packet, mtu: number, nodeId
   while (offset < payloadLen) {
     const chunk = Math.min(maxPayload, payloadLen - offset);
     const more = offset + chunk < payloadLen;
-    const frag = clonePacket(packet, `${packet.id}-f${idx + 1}`);
-    const fip = findLayer(frag, 'ipv4', 0)!;
-    setField(fip, 'ipv4.totalLen', headerLen + chunk);
-    setField(fip, 'ipv4.flags', more ? 4 : 0); // MF bit
-    setField(fip, 'ipv4.fragOffset', Math.floor((baseOffset + offset) / 8));
-    recomputeIPv4Checksum(fip);
+    const ipValues = { ...fields };
+    delete ipValues['ipv4.checksum'];
+    ipValues['ipv4.totalLen'] = headerLen + chunk;
+    ipValues['ipv4.flags'] = (flags & 3) | (more ? 4 : 0);
+    ipValues['ipv4.fragOffset'] = Math.floor((baseOffset + offset) / 8);
+    const specs: any[] = [...outerSpecs, { defKey: 'ipv4', values: ipValues }];
+    if (offset === 0 && transport && chunk >= transportHeaderLen && transportHeaderLen > 0) {
+      const tValues = layerFields(transport);
+      specs.push({
+        defKey: transport.defKey ?? transport.proto,
+        values: tValues,
+        payloadBytes: rawPayload.slice(transportHeaderLen, chunk),
+      });
+    } else {
+      specs[specs.length - 1].payloadBytes = rawPayload.slice(offset, offset + chunk);
+    }
+    const frag = buildPacket(`${packet.id}-f${idx + 1}`, specs);
     frags.push(frag);
     sim.emit('proto.decision', {
       node: nodeId,
@@ -320,9 +357,13 @@ export function fragmentIPv4Packet(sim: Sim, packet: Packet, mtu: number, nodeId
         fragment: idx + 1,
         offsetBytes: baseOffset + offset,
         payloadBytes: chunk,
+        hasTransportHeader: offset === 0 && !!transport && chunk >= transportHeaderLen,
         mf: more,
         mtu,
-        note: L(`分片 ${idx + 1}：偏移 ${baseOffset + offset} 字节，MF=${more ? 1 : 0}`, `Fragment ${idx + 1}: offset ${baseOffset + offset} bytes, MF=${more ? 1 : 0}`),
+        note: L(
+          `分片 ${idx + 1}：偏移 ${baseOffset + offset} 字节，载荷 ${chunk} 字节，MF=${more ? 1 : 0}${offset === 0 && transport ? '（携带传输层首部）' : '（仅数据）'}`,
+          `Fragment ${idx + 1}: offset ${baseOffset + offset} bytes, ${chunk} bytes payload, MF=${more ? 1 : 0}${offset === 0 && transport ? ' (with transport header)' : ' (data only)'}`,
+        ),
         rfc: 'RFC 791 §3.1',
       },
     });
@@ -330,6 +371,86 @@ export function fragmentIPv4Packet(sim: Sim, packet: Packet, mtu: number, nodeId
     idx++;
   }
   return frags;
+}
+
+// ---- IPv4 destination reassembly ----
+interface ReassemblyBuffer {
+  pieces: Array<{ offset: number; bytes: number[] }>;
+  firstPacket?: Packet;
+  totalLength?: number;
+}
+const reassemblyBuffers = new WeakMap<Sim, Map<string, ReassemblyBuffer>>();
+
+function tryReassemble(sim: Sim, nodeId: string, ifaceId: string, packet: Packet, ipLayer: import('../types.ts').Layer, fields: Record<string, number | string>): boolean {
+  const flags = Number(fields['ipv4.flags'] ?? 0);
+  const mf = (flags & 4) !== 0;
+  const fragOffset = Number(fields['ipv4.fragOffset'] ?? 0) * 8;
+  if (!mf && fragOffset === 0) return false;
+  const key = `${nodeId}|${fields['ipv4.src']}|${fields['ipv4.dst']}|${fields['ipv4.id']}|${fields['ipv4.proto']}`;
+  let map = reassemblyBuffers.get(sim);
+  if (!map) { map = new Map(); reassemblyBuffers.set(sim, map); }
+  let buf = map.get(key);
+  if (!buf) { buf = { pieces: [] }; map.set(key, buf); }
+  const bytes = ipv4PayloadOf(ipLayer);
+  buf.pieces.push({ offset: fragOffset, bytes });
+  if (fragOffset === 0 && !buf.firstPacket) buf.firstPacket = packet;
+  if (!mf) buf.totalLength = fragOffset + bytes.length;
+  if (buf.totalLength === undefined || !buf.firstPacket) return true;
+  // Check contiguous coverage from 0 to totalLength
+  const sorted = [...buf.pieces].sort((a, b) => a.offset - b.offset);
+  let covered = 0;
+  for (const piece of sorted) {
+    if (piece.offset > covered) break;
+    covered = Math.max(covered, piece.offset + piece.bytes.length);
+  }
+  if (covered < buf.totalLength) return true;
+  const total = buf.totalLength;
+  const raw = new Array<number>(total).fill(0);
+  const filled = new Array<boolean>(total).fill(false);
+  for (const piece of sorted) {
+    for (let i = 0; i < piece.bytes.length && piece.offset + i < total; i++) {
+      raw[piece.offset + i] = piece.bytes[i];
+      filled[piece.offset + i] = true;
+    }
+  }
+  map.delete(key);
+  const first = buf.firstPacket;
+  const firstIpIndex = first.layers.findIndex((l) => l.proto === 'ipv4');
+  const firstIp = first.layers[firstIpIndex];
+  const firstFields = layerFields(firstIp);
+  const headerLen = Number(firstFields['ipv4.ihl']) * 4 || 20;
+  const outerSpecs = first.layers.slice(0, firstIpIndex).map(layerSpecOf);
+  const ipValues = { ...firstFields };
+  delete ipValues['ipv4.checksum'];
+  ipValues['ipv4.totalLen'] = headerLen + total;
+  ipValues['ipv4.flags'] = Number(firstFields['ipv4.flags']) & ~4;
+  ipValues['ipv4.fragOffset'] = 0;
+  const specs: any[] = [...outerSpecs, { defKey: 'ipv4', values: ipValues }];
+  if (firstIp.payload) {
+    const transport = firstIp.payload;
+    const tHeaderLen = layerHeaderBytes(transport).length;
+    specs.push({
+      defKey: transport.defKey ?? transport.proto,
+      values: layerFields(transport),
+      payloadBytes: raw.slice(tHeaderLen),
+    });
+  } else {
+    specs[specs.length - 1].payloadBytes = raw;
+  }
+  const baseId = first.id.replace(/-f\d+$/, '');
+  const reassembled = buildPacket(baseId === first.id ? `${first.id}-reassembled` : baseId, specs);
+  sim.emit('proto.decision', {
+    node: nodeId, iface: ifaceId, packet: reassembled.id,
+    data: {
+      kind: 'ipv4.reassemble',
+      fragments: buf.pieces.length,
+      totalBytes: total,
+      note: L(`按标识 ${fields['ipv4.id']}、源/目的地址与协议重组 ${buf.pieces.length} 个分片，共 ${total} 字节`, `Reassembled ${buf.pieces.length} fragments by Identification ${fields['ipv4.id']}, src/dst and protocol (${total} bytes)`),
+      rfc: 'RFC 791 §3.1 / RFC 1122 §3.3.2',
+    },
+  });
+  deliverLocal(sim, nodeId, ifaceId, reassembled, findLayer(reassembled, 'ipv4', 0)!);
+  return true;
 }
 
 function deliverLocal(sim: Sim, nodeId: string, ifaceId: string, packet: Packet, ipLayer: any): void {
