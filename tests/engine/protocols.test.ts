@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { loadScenario } from '../../src/content/catalog.ts';
 import { Sim, runScenario } from '../../src/engine/sim.ts';
 import { stateAt, eventsForStep } from '../../src/engine/timeline.ts';
-import { findField, findLayer, layerFields } from '../../src/engine/packet.ts';
+import { findField, findLayer, layerFields, packetContentBytes } from '../../src/engine/packet.ts';
 import { VXLAN_OVERHEAD } from '../../src/engine/protocols/vxlan.ts';
 
 async function tlOf(chapter: any, id: string, opts: any = {}) {
@@ -610,6 +610,46 @@ describe('Routing protocols', () => {
     expect(final.nodes.R2.tables['bgp.peer']!.rows[0].cells.state).toBe('Idle');
     const notif = tl.events.find((e) => e.data?.packet && findField(e.data.packet, 'bgp.notif.errorCode') && findField(e.data.packet, 'bgp.notif.errorCode')!.field.value === 6);
     expect(notif).toBeTruthy();
+  });
+
+  it('BGP UPDATE length matches serialized bytes and omits LOCAL_PREF toward eBGP', async () => {
+    const { tl } = await tlOf('rt.bgp', 'bgp.update-select');
+    const isUpdateWithAttrs = (pkt: any) => {
+      const l = pkt ? findLayer(pkt, 'bgp', 0) : undefined;
+      return !!l && Number(layerFields(l)['bgp.type']) === 2 && Number(layerFields(l)['bgp.update.pathAttrLen']) > 0;
+    };
+    const upd = tl.events.find((e) => e.kind === 'net.tx' && isUpdateWithAttrs(e.data?.packet));
+    expect(upd).toBeTruthy();
+    const pkt = upd!.data.packet;
+    const bgp = findLayer(pkt, 'bgp', 0)!;
+    const f = layerFields(bgp);
+    const bytes = packetContentBytes(bgp);
+    expect(bytes.length).toBe(Number(f['bgp.length']));
+    expect(Number(f['bgp.update.withdrawnLen'])).toBe(0);
+    expect(Number(f['bgp.update.pathAttrLen'])).toBe(bytes.length - 23 - 4); // /24 NLRI = 4 bytes
+    expect(String(f['bgp.update.pathAttrs'])).not.toContain('LOCAL_PREF');
+    // Withdrawal length uses encoded prefix bytes (/24 => 4), no path attributes or NLRI
+    const wd = await tlOf('rt.bgp', 'bgp.withdraw');
+    const withdrawEv = wd.tl.events.find((e) => e.kind === 'net.tx' && e.data?.packet && Number(layerFields(findLayer(e.data.packet, 'bgp', 0)!)['bgp.update.withdrawnLen']) === 4);
+    expect(withdrawEv).toBeTruthy();
+    const wBgp = findLayer(withdrawEv!.data.packet, 'bgp', 0)!;
+    const wf = layerFields(wBgp);
+    const wBytes = packetContentBytes(wBgp);
+    expect(Number(wf['bgp.length'])).toBe(27);
+    expect(wBytes.length).toBe(27);
+    expect(Number(wf['bgp.update.pathAttrLen'])).toBe(0);
+    // iBGP update carries LOCAL_PREF and keeps declared length equal to actual bytes
+    const rr = await tlOf('rt.bgp', 'bgp.reflect');
+    const ibgpUpdate = rr.tl.events.find((e) => {
+      if (e.kind !== 'net.tx' || !e.data?.packet) return false;
+      const bgpLayer = findLayer(e.data.packet, 'bgp', 0);
+      if (!bgpLayer) return false;
+      const lf = layerFields(bgpLayer);
+      return Number(lf['bgp.type']) === 2 && Number(lf['bgp.update.pathAttrLen']) > 0 && String(lf['bgp.update.pathAttrs']).includes('LOCAL_PREF');
+    });
+    expect(ibgpUpdate).toBeTruthy();
+    const iBgp = findLayer(ibgpUpdate!.data.packet, 'bgp', 0)!;
+    expect(packetContentBytes(iBgp).length).toBe(Number(layerFields(iBgp)['bgp.length']));
   });
 
   it('BGP withdrawal propagates downstream and removes Adj-RIB-Out entries', async () => {

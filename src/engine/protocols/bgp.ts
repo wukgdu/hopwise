@@ -138,14 +138,16 @@ function bgpHeaderValues(type: number, length: number): Record<string, number | 
   };
 }
 
-function sendBgpPacket(sim: Sim, fromNode: string, toNode: string, defKey: string, values: Record<string, number | string>, meta: PacketMeta, bgpLen: number): void {
+function sendBgpPacket(sim: Sim, fromNode: string, toNode: string, defKey: string, values: Record<string, number | string>, meta: PacketMeta, payloadBytes: number[] = []): void {
   const targetIp = sim.iface(toNode)?.ip;
   if (!targetIp) return;
   const srcIface = sim.iface(fromNode);
   if (!srcIface?.ip) return;
   resolveArp(sim, fromNode, targetIp, (dstMac, ifaceId) => {
     const srcIp = sim.ipOf(fromNode, ifaceId) ?? srcIface.ip!;
-    const innerBgpBytes = serializeFields(defKey, values);
+    // BGP Length covers the 19-byte header plus all fixed and variable octets actually serialized.
+    values['bgp.length'] = serializeFields(defKey, values).length + payloadBytes.length;
+    const innerBgpBytes = [...serializeFields(defKey, values), ...payloadBytes];
     const totalLen = 20 + 20 + innerBgpBytes.length;
     const packet = makeEthFrame(sim, {
       dstMac,
@@ -170,7 +172,7 @@ function sendBgpPacket(sim: Sim, fromNode: string, toNode: string, defKey: strin
             'tcp.window': 65535, 'tcp.checksum': 0, 'tcp.urgent': 0, 'tcp.options': '',
           },
         },
-        { defKey, values },
+        { defKey, values, ...(payloadBytes.length > 0 ? { payloadBytes } : {}) },
       ],
     });
     const tcp = findLayer(packet, 'tcp', 0)!;
@@ -181,7 +183,6 @@ function sendBgpPacket(sim: Sim, fromNode: string, toNode: string, defKey: strin
     metaMap(sim).set(packet.id, meta);
     sim.emit('app.send', { node: fromNode, iface: ifaceId, packet: packet.id, data: { action: `bgp.${defKey}`, type: values['bgp.type'] } });
     sim.transmit({ packet, fromNode, iface: ifaceId, onArrive: (s, n, i) => dispatchFrame(s, n, i, packet) });
-    void bgpLen;
   });
 }
 
@@ -195,33 +196,86 @@ function sendBgpMessageOpen(sim: Sim, fromNode: string, toNode: string, holdTime
     'bgp.open.optLen': 0,
     'bgp.open.optParams': '',
   };
-  sendBgpPacket(sim, fromNode, toNode, 'bgp.open', values, { kind: demo ? 'demo' : 'demo', fromNode }, 29);
+  sendBgpPacket(sim, fromNode, toNode, 'bgp.open', values, { kind: demo ? 'demo' : 'demo', fromNode });
 }
 
 function sendBgpKeepalive(sim: Sim, fromNode: string, toNode: string): void {
   const values = bgpHeaderValues(4, 19);
-  sendBgpPacket(sim, fromNode, toNode, 'bgp.keepalive', values, { kind: 'demo', fromNode }, 19);
+  sendBgpPacket(sim, fromNode, toNode, 'bgp.keepalive', values, { kind: 'demo', fromNode });
+}
+
+function ipv4Bytes(ip: string): number[] {
+  const n = ipToInt(ip) >>> 0;
+  return [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
+}
+
+function encodePrefix(prefix: string): number[] {
+  const [ip, lenStr] = prefix.split('/');
+  const len = lenStr === undefined ? 32 : Number(lenStr);
+  const src = ipv4Bytes(ip);
+  const out = [len];
+  const octets = Math.ceil(Math.max(0, Math.min(32, len)) / 8);
+  for (let i = 0; i < octets; i++) out.push(src[i]);
+  return out;
+}
+
+function pathAttr(flags: number, type: number, value: number[]): number[] {
+  return [flags, type, value.length, ...value];
+}
+
+function encodePathAttributes(attrs: BgpAttrs, ebgp: boolean): number[] {
+  const out: number[] = [];
+  // ORIGIN (1), well-known mandatory
+  out.push(...pathAttr(0x40, 1, [attrs.origin & 0xff]));
+  // AS_PATH (2): one AS_SEQUENCE segment with 2-octet AS numbers
+  const asNumbers = attrs.asPath.slice(0, 255);
+  const asValue: number[] = [2, asNumbers.length];
+  for (const asn of asNumbers) asValue.push((asn >>> 8) & 0xff, asn & 0xff);
+  out.push(...pathAttr(0x40, 2, asValue));
+  // NEXT_HOP (3)
+  out.push(...pathAttr(0x40, 3, ipv4Bytes(attrs.nextHop || '0.0.0.0')));
+  // MULTI_EXIT_DISC (4), optional non-transitive
+  if (attrs.med !== undefined) {
+    const med = attrs.med >>> 0;
+    out.push(...pathAttr(0x80, 4, [(med >>> 24) & 0xff, (med >>> 16) & 0xff, (med >>> 8) & 0xff, med & 0xff]));
+  }
+  // LOCAL_PREF (5): well-known discretionary, MUST NOT be sent to eBGP peers (RFC 4271 §5.1.4)
+  if (!ebgp) {
+    const lp = (attrs.localPref ?? 100) >>> 0;
+    out.push(...pathAttr(0x40, 5, [(lp >>> 24) & 0xff, (lp >>> 16) & 0xff, (lp >>> 8) & 0xff, lp & 0xff]));
+  }
+  if (attrs.originatorId) out.push(...pathAttr(0x80, 9, ipv4Bytes(attrs.originatorId)));
+  if (attrs.clusterList?.length) {
+    const clusterBytes = attrs.clusterList.flatMap((x) => ipv4Bytes(x));
+    out.push(...pathAttr(0x80, 10, clusterBytes));
+  }
+  return out;
 }
 
 function sendBgpUpdate(sim: Sim, fromNode: string, toNode: string, attrs: BgpAttrs, withdrawn = false): void {
+  const ebgp = localAs(sim, fromNode) !== localAs(sim, toNode);
   const attributes = [
     `ORIGIN=${originName(attrs.origin)}`,
     `AS_PATH=${asPathString(attrs.asPath)}`,
     `NEXT_HOP=${attrs.nextHop}`,
-    `LOCAL_PREF=${attrs.localPref}`,
     ...(attrs.med !== undefined ? [`MED=${attrs.med}`] : []),
+    ...(!ebgp ? [`LOCAL_PREF=${attrs.localPref}`] : []),
     ...(attrs.originatorId ? [`ORIGINATOR_ID=${attrs.originatorId}`] : []),
     ...(attrs.clusterList?.length ? [`CLUSTER_LIST=${attrs.clusterList.join(':')}`] : []),
   ].join(', ');
+  const withdrawnBytes = withdrawn ? encodePrefix(attrs.prefix) : [];
+  const pathAttrBytes = withdrawn ? [] : encodePathAttributes(attrs, ebgp);
+  const nlriBytes = withdrawn ? [] : encodePrefix(attrs.prefix);
+  const payloadBytes = [...withdrawnBytes, ...pathAttrBytes, ...nlriBytes];
   const values = {
-    ...bgpHeaderValues(2, withdrawn ? 23 + attrs.prefix.length : 23 + attributes.length + attrs.prefix.length),
-    'bgp.update.withdrawnLen': withdrawn ? attrs.prefix.length : 0,
+    ...bgpHeaderValues(2, 23 + payloadBytes.length),
+    'bgp.update.withdrawnLen': withdrawnBytes.length,
     'bgp.update.withdrawn': withdrawn ? attrs.prefix : '',
-    'bgp.update.pathAttrLen': withdrawn ? 0 : attributes.length,
+    'bgp.update.pathAttrLen': pathAttrBytes.length,
     'bgp.update.pathAttrs': withdrawn ? '' : attributes,
     'bgp.update.nlri': withdrawn ? '' : attrs.prefix,
   };
-  sendBgpPacket(sim, fromNode, toNode, 'bgp.update', values, { kind: withdrawn ? 'withdraw' : 'update', prefix: attrs.prefix, fromNode, attrs }, 23);
+  sendBgpPacket(sim, fromNode, toNode, 'bgp.update', values, { kind: withdrawn ? 'withdraw' : 'update', prefix: attrs.prefix, fromNode, attrs }, payloadBytes);
 }
 
 export function handleBgpFrame(sim: Sim, nodeId: string, ifaceId: string, packet: Packet): void {
@@ -367,6 +421,7 @@ export function receiveBgpUpdate(sim: Sim, toNode: string, fromNode: string, inc
   const ebgp = toAs !== fromAs;
   const attrs: BgpAttrs = {
     ...incoming,
+    localPref: ebgp ? 100 : incoming.localPref,
     peer: peerIp,
     peerIp,
     remoteAs: fromAs,
@@ -838,7 +893,8 @@ export const bgpActions = {
     const errorCode = Number(args.errorCode ?? 4);
     const errorSubcode = Number(args.errorSubcode ?? 0);
     const values = { ...bgpHeaderValues(3, 21), 'bgp.notif.errorCode': errorCode, 'bgp.notif.errorSubcode': errorSubcode, 'bgp.notif.data': String(args.data ?? '') };
-    sendBgpPacket(sim, from, to, 'bgp.notification', values, { kind: 'demo', fromNode: from }, 21);
+    const dataBytes = Array.from(String(args.data ?? '')).map((ch) => ch.charCodeAt(0) & 0xff);
+    sendBgpPacket(sim, from, to, 'bgp.notification', values, { kind: 'demo', fromNode: from }, dataBytes);
     const prevState = peerRow?.cells.state ?? 'Established';
     emitBgpState(sim, from, peerIp, prevState, 'Idle', `发送 NOTIFICATION（错误码 ${errorCode}/${errorSubcode}），关闭会话`, `Send NOTIFICATION (error ${errorCode}/${errorSubcode}); close session`);
     setPeerState(sim, from, peerIp, 'Idle');
@@ -878,13 +934,17 @@ export function sendEvpnUpdatePacket(
   info: { routeType: number; routeLabel: string; vni: number; mac?: string; ip?: string; seq?: number; prefix?: string },
 ): void {
   const desc = `MP_REACH_NLRI(AFI=25 L2VPN, SAFI=70 EVPN) RouteType=${info.routeType}(${info.routeLabel}) RD=auto ESI=0 EthernetTag=${info.vni} MAC=${info.mac ?? '-'} IP=${info.ip ?? '-'} Label=${info.vni}${info.seq !== undefined ? ` Seq=${info.seq}` : ''}`;
+  const nlriText = `${info.routeType} ${info.mac ?? info.prefix ?? ''} ${info.ip ?? ''}`.trim();
+  const descBytes = Array.from(desc).map((ch) => ch.charCodeAt(0) & 0xff);
+  const nlriBytes = Array.from(nlriText).map((ch) => ch.charCodeAt(0) & 0xff);
+  const payloadBytes = [...descBytes, ...nlriBytes];
   const values = {
-    ...bgpHeaderValues(2, 23 + desc.length),
+    ...bgpHeaderValues(2, 23 + payloadBytes.length),
     'bgp.update.withdrawnLen': 0,
     'bgp.update.withdrawn': '',
-    'bgp.update.pathAttrLen': desc.length,
+    'bgp.update.pathAttrLen': descBytes.length,
     'bgp.update.pathAttrs': desc,
-    'bgp.update.nlri': `${info.routeType} ${info.mac ?? info.prefix ?? ''} ${info.ip ?? ''}`.trim(),
+    'bgp.update.nlri': nlriText,
   };
-  sendBgpPacket(sim, fromNode, toNode, 'bgp.update', values, { kind: 'demo', fromNode }, 23);
+  sendBgpPacket(sim, fromNode, toNode, 'bgp.update', values, { kind: 'demo', fromNode }, payloadBytes);
 }
