@@ -1,5 +1,5 @@
 import type { Localized, Packet } from '../types.ts';
-import { findLayer, layerFields } from '../packet.ts';
+import { findLayer, layerFields, serializeFields, packetContentBytes } from '../packet.ts';
 import type { Sim } from '../sim.ts';
 import { sendIPv4L3 } from './ipv4.ts';
 import { payloadBytesForText } from './helpers.ts';
@@ -22,7 +22,7 @@ export function handleIcmpFrame(sim: Sim, nodeId: string, ifaceId: string, packe
       node: nodeId, iface: ifaceId, packet: packet.id,
       data: { action: 'ping.echo-request', type, code, identifier: (rest >>> 16) & 0xffff, sequence: rest & 0xffff, from: src },
     });
-    // send Echo Reply (type 0, code 0), same identifier+sequence
+    // send Echo Reply (type 0, code 0), same identifier+sequence and an exact copy of the request data
     sendIPv4L3(sim, {
       fromNode: nodeId,
       dstIp: src,
@@ -31,7 +31,7 @@ export function handleIcmpFrame(sim: Sim, nodeId: string, ifaceId: string, packe
       inner: [{
         defKey: 'icmp',
         values: { 'icmp.type': 0, 'icmp.code': 0, 'icmp.rest': rest },
-        payloadBytes: payloadBytesForText('echo-reply'),
+        payloadBytes: icmp.payloadBytes ? [...icmp.payloadBytes] : [],
       }],
       origin: nodeId,
       target: src,
@@ -62,8 +62,19 @@ export function handleIcmpFrame(sim: Sim, nodeId: string, ifaceId: string, packe
   sim.emit('app.recv', { node: nodeId, iface: ifaceId, packet: packet.id, data: { action: 'icmp.other', type, code } });
 }
 
+function originalIpHeaderAnd8(original: Packet): number[] {
+  const ip = findLayer(original, 'ipv4', 0);
+  if (!ip) return [];
+  const ipf = layerFields(ip);
+  const headerLen = (Number(ipf['ipv4.ihl']) || 5) * 4;
+  const header = serializeFields('ipv4', ipf).slice(0, headerLen);
+  const body = ip.payload ? packetContentBytes(ip.payload) : (ip.payloadBytes ?? []);
+  return [...header, ...body.slice(0, 8)];
+}
+
 export function sendIcmpError(sim: Sim, nodeId: string, dstIp: string, type: number, code: number, original?: Packet, nextHopMtu?: number): void {
-  const payload = original ? [0, 0, 0, 0] : [];
+  // RFC 792: ICMP error messages carry the original IP header plus the first 64 bits (8 octets) of data.
+  const payload = original ? originalIpHeaderAnd8(original) : [];
   // RFC 1191 §4: for Destination Unreachable / Fragmentation Needed (type 3 code 4), the low 16 bits
   // of the normally-unused Rest field carry the Next-Hop MTU.
   const rest = nextHopMtu !== undefined ? (nextHopMtu & 0xffff) : 0;

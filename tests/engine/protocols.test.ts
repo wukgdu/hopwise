@@ -254,9 +254,19 @@ describe('ARP / IPv4 / ICMP / IPv6 / DHCP / UDP', () => {
     const icmpTypes = packetFieldsFromEvents(ping.tl, 'icmp.type').map((x) => x.value);
     expect(icmpTypes).toContain(8);
     expect(icmpTypes).toContain(0);
+    const reqEv = ping.tl.events.find((e) => e.data?.packet && findField(e.data.packet, 'icmp.type')?.field.value === 8 && findLayer(e.data.packet, 'icmp'));
+    const repEv = ping.tl.events.find((e) => e.data?.packet && findField(e.data.packet, 'icmp.type')?.field.value === 0 && findLayer(e.data.packet, 'icmp'));
+    const reqIcmp = findLayer(reqEv!.data.packet, 'icmp', 0)!;
+    const repIcmp = findLayer(repEv!.data.packet, 'icmp', 0)!;
+    expect(reqIcmp.payloadBytes!.length).toBeGreaterThan(0);
+    expect(repIcmp.payloadBytes).toEqual(reqIcmp.payloadBytes);
     const tr = await tlOf('l3.icmp', 'icmp.traceroute');
     expect(tr.tl.events.some((e) => e.kind === 'app.recv' && e.data.action === 'traceroute.time-exceeded')).toBe(true);
     expect(packetFieldsFromEvents(tr.tl, 'icmp.type').map((x) => x.value)).toContain(11);
+    const timeEx = tr.tl.events.find((e) => e.data?.packet && findField(e.data.packet, 'icmp.type')?.field.value === 11 && findLayer(e.data.packet, 'icmp'))!.data.packet;
+    const timeExIcmp = findLayer(timeEx, 'icmp', 0)!;
+    expect(timeExIcmp.payloadBytes!.length).toBeGreaterThanOrEqual(28); // original IPv4 header (20) + first 8 bytes
+    expect(timeExIcmp.payloadBytes![0]).toBe(0x45);
     const un = await tlOf('l3.icmp', 'icmp.unreachable');
     expect(packetFieldsFromEvents(un.tl, 'icmp.type').map((x) => x.value)).toContain(3);
     expect(packetFieldsFromEvents(un.tl, 'icmp.code').map((x) => x.value)).toContain(3);
