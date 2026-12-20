@@ -6,7 +6,7 @@ import {
 import { pick, t } from '../../i18n/lang.ts';
 import { protoMeta } from '../../i18n/labels.ts';
 import type { Field, Layer, PacketState } from '../../engine/types.ts';
-import { layerHeaderBytes } from '../../engine/packet.ts';
+import { packetContentBytes } from '../../engine/packet.ts';
 
 interface Segment { field: Field; row: number; start: number; span: number; first: boolean; }
 
@@ -34,9 +34,9 @@ function buildBitRows(layer: Layer): { rows: Segment[][]; totalBits: number } {
 
 function hexDump(layers: Layer[]): string {
   const bytes: number[] = [];
-  for (const layer of layers) {
-    try { bytes.push(...layerHeaderBytes(layer)); } catch { /* ignore */ }
-  }
+  try {
+    if (layers.length > 0) bytes.push(...packetContentBytes(layers[0]));
+  } catch { /* ignore */ }
   const lines: string[] = [];
   for (let i = 0; i < bytes.length; i += 16) {
     const chunk = bytes.slice(i, i + 16);

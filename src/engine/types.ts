@@ -28,6 +28,8 @@ export interface Layer {
   bitLength: number;
   /** key into packetDefs for serialization / field metadata */
   defKey?: string;
+  /** raw opaque payload bytes carried by this layer (e.g. UDP/TCP/ICMP data, OSPF LSA body) */
+  payloadBytes?: number[];
 }
 
 export interface Field {

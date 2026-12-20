@@ -109,6 +109,25 @@ describe('packet construction, bit layout and checksums', () => {
     expect(CRC(p)).toBe(crc32([...serializeFields('ethernet', { 'eth.dst': 'ff:ff:ff:ff:ff:ff', 'eth.src': '00:aa:00:00:00:01', 'eth.type': 0x0806 }), ...packetContentBytes(p.layers[1])]));
   });
 
+  it('retains opaque payloadBytes on layers, includes them in content bytes and FCS', () => {
+    const payload = Array.from({ length: 100 }, (_, i) => i & 0xff);
+    const p = buildPacket('payload-test', [
+      { defKey: 'ethernet', values: { 'eth.dst': '00:bb:00:00:00:02', 'eth.src': '00:aa:00:00:00:01', 'eth.type': 0x0800 } },
+      { defKey: 'ipv4', values: { 'ipv4.version': 4, 'ipv4.ihl': 5, 'ipv4.totalLen': 20 + 8 + payload.length, 'ipv4.flags': 0, 'ipv4.ttl': 64, 'ipv4.proto': 17, 'ipv4.src': '10.0.0.1', 'ipv4.dst': '10.0.0.2' } },
+      { defKey: 'udp', values: { 'udp.srcPort': 50000, 'udp.dstPort': 9, 'udp.length': 8 + payload.length, 'udp.checksum': 0 }, payloadBytes: payload },
+    ]);
+    const udp = findLayer(p, 'udp', 0)!;
+    expect(udp.payloadBytes!.length).toBe(100);
+    expect(udp.bitLength).toBe((8 + 100) * 8);
+    const content = packetContentBytes(p.layers[0]);
+    expect(content.length).toBe(14 + 20 + 8 + 100);
+    const expectedFcs = crc32(content);
+    expect(findField(p, 'eth.fcs')!.field.value).toBe(`0x${expectedFcs.toString(16).padStart(8, '0')}`);
+    const copy = clonePacket(p, 'payload-copy');
+    findLayer(copy, 'udp', 0)!.payloadBytes![0] = 0x99;
+    expect(udp.payloadBytes![0]).toBe(0);
+  });
+
   it('address helpers work', () => {
     expect(intToIp(ipToInt('192.168.1.2'))).toBe('192.168.1.2');
     expect(sameSubnet('10.0.0.1', '10.0.0.200', '255.255.255.0')).toBe(true);

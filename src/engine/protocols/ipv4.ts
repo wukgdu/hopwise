@@ -1,7 +1,7 @@
 import type { Localized, Packet } from '../types.ts';
 import {
   buildPacket, clonePacket, findField, findLayer, layerFields, setField,
-  sameSubnet, recomputeIPv4Checksum, intToIp, ipToInt, checksum16, serializeFields,
+  sameSubnet, recomputeIPv4Checksum, recomputeEthernetFcs, intToIp, ipToInt, checksum16, serializeFields,
 } from '../packet.ts';
 import { packetDefs } from '../defs.ts';
 import type { Sim } from '../sim.ts';
@@ -154,6 +154,7 @@ export function sendIPv4L3(sim: Sim, opts: SendIPv4Options): void {
         setField(layer, `${proto}.checksum`, sum);
       }
     }
+    recomputeEthernetFcs(packet);
     opts.afterBuild?.(packet);
     sim.emit('app.send', { node: opts.fromNode, iface: srcIface!.id, packet: packet.id, data: { action: `ipv4.send`, proto: opts.proto, dst: opts.dstIp } });
     if (opts.dropBeforeArrive) {

@@ -349,6 +349,7 @@ export function buildPacket(id: string, specs: LayerSpec[]): Packet {
       bitOffset: offsets[i],
       bitLength: totalBits,
       defKey: spec.defKey,
+      payloadBytes: spec.payloadBytes ? [...spec.payloadBytes] : undefined,
     };
     // compute FCS trailer for ethernet
     if (spec.defKey === 'ethernet') {
@@ -389,7 +390,21 @@ export function layerHeaderBytes(layer: Layer): number[] {
 export function packetContentBytes(layer: Layer): number[] {
   const bytes = layerHeaderBytes(layer);
   if (layer.payload) bytes.push(...packetContentBytes(layer.payload));
+  if (layer.payloadBytes?.length) bytes.push(...layer.payloadBytes);
   return bytes;
+}
+
+/** Recompute Ethernet FCS over the current frame content (after any post-build field changes). */
+export function recomputeEthernetFcs(packet: Packet): void {
+  const eth = packet.layers.find((l) => l.proto === 'ethernet');
+  if (!eth) return;
+  const fcs = crc32(packetContentBytes(eth));
+  const field = eth.fields.find((f) => f.id === 'eth.fcs');
+  if (field) {
+    field.value = `0x${fcs.toString(16).padStart(8, '0')}`;
+    field.display = field.value as string;
+    field.computed = true;
+  }
 }
 
 export function clonePacket(packet: Packet, newId?: string): Packet {
@@ -397,6 +412,7 @@ export function clonePacket(packet: Packet, newId?: string): Packet {
     ...l,
     fields: l.fields.map((f) => ({ ...f })),
     payload: l.payload ? cloneLayer(l.payload) : null,
+    payloadBytes: l.payloadBytes ? [...l.payloadBytes] : undefined,
   });
   const layers = packet.layers.map(cloneLayer);
   // relink payload chain in cloned flat list
