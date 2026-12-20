@@ -39,24 +39,27 @@ function sendOnIface(sim: Sim, fromNode: string, ifaceId: string | undefined, pa
   });
 }
 
+function innerSpecsAfterTag(packet: Packet): any[] {
+  return packet.layers
+    .filter((l) => l.proto !== 'ethernet' && l.proto !== 'vlan')
+    .map((l) => ({
+      defKey: l.defKey ?? l.proto,
+      values: layerFields(l),
+      ...(l.payloadBytes ? { payloadBytes: [...l.payloadBytes] } : {}),
+    }));
+}
+
 function taggedCopy(sim: Sim, packet: Packet, vid: number): Packet {
-  const layers = packet.layers.map((l) => layerFields(l));
-  const eth = { ...(layers[0] ?? {}) };
-  const innerSpecs: any[] = [];
-  let seenEth = false;
-  for (let i = 1; i < packet.layers.length; i++) {
-    const l = packet.layers[i];
-    if (l.proto === 'vlan') continue;
-    if (!seenEth && l.proto === 'ethernet') seenEth = true;
-    innerSpecs.push({ defKey: l.defKey ?? l.proto, values: layers[i] });
-  }
-  const p = makeEthFrame(sim, {
+  const eth = layerFields(packet.layers[0]);
+  const innerSpecs = innerSpecsAfterTag(packet);
+  // If the source packet is already tagged, makeEthFrame reads the inner EtherType from its spec.
+  const etherType = Number(eth['eth.type']) === 0x8100 ? 0x0800 : Number(eth['eth.type']);
+  return makeEthFrame(sim, {
     dstMac: String(eth['eth.dst']), srcMac: String(eth['eth.src']),
-    etherType: Number(eth['eth.type']),
+    etherType,
     vlan: { vid, pcp: 0, dei: 0 },
     inner: innerSpecs,
   });
-  return p;
 }
 
 function unitagCopy(sim: Sim, packet: Packet): Packet {
@@ -64,7 +67,7 @@ function unitagCopy(sim: Sim, packet: Packet): Packet {
     dstMac: String(layerFields(packet.layers[0])['eth.dst']),
     srcMac: String(layerFields(packet.layers[0])['eth.src']),
     etherType: 0x0800,
-    inner: packet.layers.filter((l) => l.proto === 'ipv4' || l.proto === 'udp').map((l) => ({ defKey: l.defKey ?? l.proto, values: layerFields(l), payloadBytes: l.proto === 'udp' ? [0x41, 0x42, 0x43, 0x44] : undefined })),
+    inner: innerSpecsAfterTag(packet),
   });
 }
 
@@ -214,7 +217,7 @@ export const vlanActions = {
         const outIf = sim.iface(n, os.iface);
         const untagged = makeEthFrame(sim, {
           dstMac, srcMac, etherType: 0x0800,
-          inner: frame.layers.filter((l) => l.proto === 'ipv4' || l.proto === 'udp').map((l) => ({ defKey: l.defKey ?? l.proto, values: layerFields(l), payloadBytes: l.proto === 'udp' ? [0x41, 0x42, 0x43, 0x44] : undefined })),
+          inner: innerSpecsAfterTag(frame),
         });
         sim.emit('proto.decision', {
           node: n, iface: outIf?.id,

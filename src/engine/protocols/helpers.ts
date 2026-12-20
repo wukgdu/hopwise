@@ -43,7 +43,15 @@ export function makeEthFrame(
   if (opts.vlan) {
     specs.push({ defKey: 'vlan', values: { 'vlan.tpid': 0x8100, 'vlan.pcp': opts.vlan.pcp ?? 0, 'vlan.dei': opts.vlan.dei ?? 0, 'vlan.vid': opts.vlan.vid } });
   }
-  specs.push(...opts.inner);
+  specs.push(...opts.inner.map((s) => ({
+    ...s,
+    ...(s.payloadBytes ? { payloadBytes: [...s.payloadBytes] } : {}),
+  })));
+  // A top-level payloadBytes option applies to the innermost layer (e.g. UDP data).
+  if (opts.payloadBytes?.length) {
+    const last = specs[specs.length - 1];
+    last.payloadBytes = [...(last.payloadBytes ?? []), ...opts.payloadBytes];
+  }
   return buildPacket(id, specs);
 }
 

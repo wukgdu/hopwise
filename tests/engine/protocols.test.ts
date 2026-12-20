@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { loadScenario } from '../../src/content/catalog.ts';
 import { Sim, runScenario } from '../../src/engine/sim.ts';
 import { stateAt, eventsForStep } from '../../src/engine/timeline.ts';
-import { buildPacket, findField, findLayer, layerFields, packetContentBytes, serializeFields } from '../../src/engine/packet.ts';
+import { buildPacket, findField, findLayer, layerFields, packetContentBytes, serializeFields, crc32 } from '../../src/engine/packet.ts';
 import { fragmentIPv4Packet, handleIpv4Frame } from '../../src/engine/protocols/ipv4.ts';
 import { handleUdpFrame } from '../../src/engine/protocols/udp.ts';
 import { setField } from '../../src/engine/packet.ts';
@@ -211,6 +211,32 @@ describe('ARP / IPv4 / ICMP / IPv6 / DHCP / UDP', () => {
     expect(tl.events.some((e) => e.kind === 'proto.decision' && e.data.kind === 'arp.proxy')).toBe(true);
     const proxied = tl.events.find((e) => e.kind === 'proto.decision' && e.data.kind === 'arp.proxy')!;
     expect(proxied.data.winner).toBe('00:aa:00:00:00:01');
+  });
+
+  it('Ethernet/VLAN frames keep payload, declared lengths and Ethernet FCS consistent', async () => {
+    for (const [ch, id] of [
+      ['l2.ethernet', 'ethernet.mac-flood'],
+      ['l2.vlan', 'vlan.access-trunk'],
+      ['l2.vlan', 'vlan.isolation'],
+    ] as const) {
+      const sc = (await loadScenario(ch, id))!;
+      const tl = runScenario(sc);
+      const seen = new Set<string>();
+      for (const ev of tl.events) {
+        const p = ev.data?.packet;
+        if (!p || seen.has(p.id)) continue;
+        seen.add(p.id);
+        const eth = findLayer(p, 'ethernet', 0);
+        if (!eth) continue;
+        const f = layerFields(eth);
+        const expectedFcs = '0x' + crc32(packetContentBytes(eth)).toString(16).padStart(8, '0');
+        expect(String(f['eth.fcs']).toLowerCase()).toBe(expectedFcs);
+        for (const l of p.layers) {
+          if (l.proto === 'ipv4') expect(Number(layerFields(l)['ipv4.totalLen'])).toBe(packetContentBytes(l).length);
+          if (l.proto === 'udp') expect(Number(layerFields(l)['udp.length'])).toBe(packetContentBytes(l).length);
+        }
+      }
+    }
   });
 
   it('IPv4: per-hop TTL decrement and checksum recomputation, LPM, fragmentation', async () => {
