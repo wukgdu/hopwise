@@ -171,10 +171,9 @@ export class Sim {
     this.emitInitialize();
     this.setupPhase = false;
     // schedule script actions
-    for (const [i, act] of this.scenario.script.entries()) {
+    for (const act of this.scenario.script) {
       const t = act.at === 'start' ? 0 : act.at;
       this.schedule(t, () => this.runAction(act));
-      void i;
     }
     while (this.queue.length > 0) {
       const item = this.queue.shift()!;

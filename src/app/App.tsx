@@ -22,14 +22,23 @@ export default function App() {
   onSettled(() => {
     void initApp();
 
-    const isTyping = (el: EventTarget | null) => {
+    const isInteractive = (el: EventTarget | null) => {
       if (!(el instanceof HTMLElement)) return false;
+      if (el.isContentEditable) return true;
       const tag = el.tagName.toLowerCase();
-      return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable;
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button' || tag === 'a' || tag === 'summary') return true;
+      return !!el.closest('button, a, input, textarea, select, summary, [role="button"], [contenteditable="true"]');
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isTyping(e.target)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'Escape') {
+        if (highlight()) clearHighlight();
+        else if (paramsOpen()) setParamsOpen(false);
+        else if (faultsOpen()) setFaultsOpen(false);
+        return;
+      }
+      if (isInteractive(e.target)) return;
       const tl = timeline();
       if (e.key === ' ') {
         e.preventDefault();
@@ -55,10 +64,6 @@ export default function App() {
       } else if (e.key.toLowerCase() === 'l') {
         e.preventDefault();
         toggleLang();
-      } else if (e.key === 'Escape') {
-        if (highlight()) clearHighlight();
-        else if (paramsOpen()) setParamsOpen(false);
-        else if (faultsOpen()) setFaultsOpen(false);
       }
     };
 

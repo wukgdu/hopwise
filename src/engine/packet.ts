@@ -124,9 +124,6 @@ export function crc32(bytes: number[]): number {
 function writeBits(out: number[], value: bigint, bits: number): void {
   for (let i = bits - 1; i >= 0; i--) {
     const bit = Number((value >> BigInt(i)) & 1n);
-    const byteIndex = out.length;
-    void byteIndex;
-    // maintain a bit cursor via a temporary property is awkward; use caller-level cursor instead
     out.push(bit);
   }
 }
@@ -325,7 +322,6 @@ export function buildPacket(id: string, specs: LayerSpec[]): Packet {
     runningOffset += def.headerBits;
   }
   // build from inner to outer so we know payload length
-  let lastTotalBits = 0;
   let payloadLayer: Layer | null = null;
   let payloadBitsOverride: number | undefined;
   for (let i = specs.length - 1; i >= 0; i--) {
@@ -391,9 +387,7 @@ export function buildPacket(id: string, specs: LayerSpec[]): Packet {
     layers.unshift(layer);
     payloadLayer = layer;
     payloadBitsOverride = innerPayloadBits;
-    lastTotalBits = totalBits;
   }
-  void lastTotalBits;
   return { id, layers };
 }
 

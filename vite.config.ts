@@ -61,6 +61,7 @@ export default defineConfig({
   base: './',
   build: {
     target: 'es2022',
+    chunkSizeWarningLimit: 600,
     cssCodeSplit: !single,
     assetsInlineLimit: single ? 100000000 : 4096,
     rollupOptions: single ? { output: { inlineDynamicImports: true, entryFileNames: 'assets/app.js', assetFileNames: 'assets/[name][extname]' } } : undefined,

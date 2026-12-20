@@ -171,7 +171,6 @@ function collectTimelineFacts(tl: Timeline) {
       for (const f of l.fields) fields.add(f.id);
     }
   }
-  void machines;
   return { rowKeys, packets, fields, layers, machines };
 }
 
@@ -242,7 +241,7 @@ export function validateScenario(scenario: Scenario, opts: { runFaults?: boolean
       const ev = eventsForStep(tl, step.bind);
       if (!ev) issues.push({ level: 'error', where: `${where}.step.${step.id}`, message: `bind does not resolve to any event: ${JSON.stringify(step.bind)}` });
     }
-    for (const focus of step.focus) validateFocusRef(focus, scenario, tl, facts, `${where}.step.${step.id}.focus`, issues);
+    for (const focus of step.focus) validateFocusRef(focus, scenario, facts, `${where}.step.${step.id}.focus`, issues);
     // markup refs
     for (const lang of ['zh', 'en'] as const) {
       const text = step.body[lang] ?? '';
@@ -261,10 +260,16 @@ export function validateScenario(scenario: Scenario, opts: { runFaults?: boolean
         } else if (kind === 'row') {
           if (![...facts.rowKeys].some((k) => k.endsWith(`|${ref}`))) issues.push({ level: 'error', where: w, message: `Unresolved row reference: ${ref}` });
         } else if (kind === 'state') {
-          const [machine, state] = ref.split(':');
-          if (!state || (!stateMachines[machine] && !hasMachineState(facts, machine, state))) {
-            // allow shorthand state:ospf.neighbor:Full (state machine def id)
-            if (!(machine === 'ospf.neighbor' && stateMachines['ospf.neighbor'])) {
+          const ci = ref.lastIndexOf(':');
+          if (ci <= 0) {
+            issues.push({ level: 'error', where: w, message: `Unresolved state reference: ${ref}` });
+          } else {
+            const machine = ref.slice(0, ci);
+            const state = ref.slice(ci + 1);
+            const def = stateMachines[machine];
+            if (def) {
+              if (!def.states.some((s) => s.name === state)) issues.push({ level: 'error', where: w, message: `Unresolved state reference: ${ref}` });
+            } else if (!hasMachineState(facts, machine, state)) {
               issues.push({ level: 'error', where: w, message: `Unresolved state reference: ${ref}` });
             }
           }
@@ -335,7 +340,7 @@ function allFieldIds(): Set<string> {
   return s;
 }
 
-function validateFocusRef(ref: FocusRef, scenario: Scenario, tl: Timeline, facts: ReturnType<typeof collectTimelineFacts>, where: string, issues: ValidationIssue[]): void {
+function validateFocusRef(ref: FocusRef, scenario: Scenario, facts: ReturnType<typeof collectTimelineFacts>, where: string, issues: ValidationIssue[]): void {
   if (ref.type === 'node') {
     if (!scenario.topology.nodes.some((n) => n.id === ref.id)) issues.push({ level: 'error', where, message: `Focus node missing: ${ref.id}` });
   } else if (ref.type === 'link') {
@@ -355,7 +360,6 @@ function validateFocusRef(ref: FocusRef, scenario: Scenario, tl: Timeline, facts
     } else if (stateMachines[ref.machine] && !stateMachines[ref.machine].states.some((s) => s.name === ref.state)) {
       issues.push({ level: 'error', where, message: `Focus state unknown: ${ref.machine} ${ref.state}` });
     }
-    void tl;
   }
 }
 
@@ -383,6 +387,33 @@ export function validateGlossary(terms: Array<{ id: string; zh: string; en: stri
 }
 
 export function allScenarioRefs(scenarios: Scenario[], tls: Map<string, Timeline>): ValidationIssue[] {
-  void scenarios; void tls;
-  return [];
+  const issues: ValidationIssue[] = [];
+  for (const sc of scenarios) {
+    const tl = tls.get(sc.id) ?? tls.get(`${sc.chapter}/${sc.id}`) ?? tls.get(`${sc.chapter}:${sc.id}`);
+    if (!tl) {
+      issues.push({ level: 'error', where: `scenario:${sc.id}`, message: 'Missing timeline for scenario reference validation' });
+      continue;
+    }
+    const facts = collectTimelineFacts(tl);
+    for (const step of sc.steps) {
+      for (const focus of step.focus) validateFocusRef(focus, sc, facts, `scenario:${sc.id}.step.${step.id}.focus`, issues);
+      for (const lang of ['zh', 'en'] as const) {
+        const text = step.body[lang] ?? '';
+        const w = `scenario:${sc.id}.step.${step.id}.body.${lang}`;
+        for (const m of text.matchAll(MARKUP_RE)) {
+          const kind = m[1];
+          const ref = m[2].trim();
+          if (kind === 'term' && !glossaryMap.has(ref)) issues.push({ level: 'error', where: w, message: `Unknown term: ${ref}` });
+          if (kind === 'field' && !facts.fields.has(ref) && !allFieldIds().has(ref)) issues.push({ level: 'error', where: w, message: `Unknown field: ${ref}` });
+          if (kind === 'row' && ![...facts.rowKeys].some((k) => k.endsWith(`|${ref}`))) issues.push({ level: 'error', where: w, message: `Unresolved row reference: ${ref}` });
+          if (kind === 'packet' && !facts.packets.has(ref)) issues.push({ level: 'error', where: w, message: `Unknown packet: ${ref}` });
+          if (kind === 'node' && !sc.topology.nodes.some((n) => n.id === ref)) issues.push({ level: 'error', where: w, message: `Unknown node: ${ref}` });
+          if (kind === 'link' && !sc.topology.links.some((l) => l.id === ref)) issues.push({ level: 'error', where: w, message: `Unknown link: ${ref}` });
+          if (kind === 'param' && !sc.params.some((p) => p.id === ref)) issues.push({ level: 'error', where: w, message: `Unknown param token: ${ref}` });
+          if ((kind === 'mtu' || kind === 'fragmax') && !sc.topology.links.some((l) => l.id === ref)) issues.push({ level: 'error', where: w, message: `Unknown link MTU token: ${ref}` });
+        }
+      }
+    }
+  }
+  return issues;
 }

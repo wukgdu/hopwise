@@ -134,8 +134,6 @@ export function resolveArp(sim: Sim, nodeId: string, targetIp: string, cb: ArpCa
   const ifaceId = outIface.id;
   const entry = getArpEntry(sim, nodeId, nextHopIp);
   if (entry && entry.cells.mac) {
-    const res = outIface.ip ? sameSubnet(outIface.ip, targetIp, outIface.mask ?? '255.255.255.255') : false;
-    void res;
     cb(entry.cells.mac, ifaceId);
     return;
   }
@@ -233,8 +231,7 @@ export function dispatchArpFrame(sim: Sim, nodeId: string, ifaceId: string, pack
 }
 
 export function arpGratuitous(sim: Sim, nodeId: string, ip?: string, ifaceId?: string): void {
-  const node = sim.node(nodeId);
-  const iface = sim.iface(nodeId, ifaceId) ?? node.ifaces[0];
+  const iface = sim.iface(nodeId, ifaceId) ?? sim.node(nodeId).ifaces[0];
   const addr = ip ?? iface?.ip;
   if (!iface || !addr) return;
   const sha = sim.macOf(nodeId, iface.id);
@@ -252,7 +249,6 @@ export function arpGratuitous(sim: Sim, nodeId: string, ip?: string, ifaceId?: s
       }
     },
   });
-  void node;
 }
 
 export function arpCacheHitDemo(sim: Sim, nodeId: string, targetIp: string): void {

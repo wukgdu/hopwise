@@ -130,13 +130,13 @@ hopwise/
 内容全部为数据文件（`src/content/<chapter>/scenarios.ts`），按章动态 import 懒加载（目录元数据在 `content/catalog.ts`；首屏只加载第一章内容，其余按需加载）。新增/修改内容：
 
 1. 字段表、报文类型表、状态机、路径属性等常量统一放 `src/engine/defs.ts`，每条标注 RFC/标准出处；新增数值先用 `bun run rfcs:download` 下载/更新 `docs/rfcs/` 原文核对并更新 `docs/RFC-CHECK.md`（原文 txt 已 gitignore，不随仓库提交）。
-2. 在对应章节文件写场景（拓扑、参数 `ParamSpec`、故障 `FaultSpec`、剧本 `ScriptAction[]`、讲解 `ExplainStep[]`、`rfcRefs`）。讲解正文只使用需求 §7.4 轻量 `[[term/field/row/state/node/link/packet:...]]` 标记，渲染器自写，不引入 Markdown/HTML。
+2. 在对应章节文件写场景（拓扑、参数 `ParamSpec`、故障 `FaultSpec`、剧本 `ScriptAction[]`、讲解 `ExplainStep[]`、`rfcRefs`）。讲解正文只使用需求 §7.4 轻量 `[[term/field/row/state/node/link/packet:...]]` 标记（另支持 `[[param:id]]`/`[[mtu:link]]`/`[[fragmax:link]]` 动态数值），渲染器自写，不引入 Markdown/HTML。
 3. 术语统一在 `src/i18n/glossary.ts`（单一数据源）；所有 `Localized` 的 `zh`/`en` 必须非空。
 4. 运行 `bun run validate` 与 `bun test`：校验字段位宽合计、引用解析、bind/focus 解析、双语完整、出处格式、参数/故障重跑、时间线确定性。
 
 ## 测试与验收
 
-- `bun test`：协议常量与数值断言（字段位宽、类型号、端口、定时器、选路顺序）、校验和/TTL/分片、LPM、时间线 fold/快照/seek、各类协议场景行为（以太网/VLAN/STP/LACP、ARP、IPv4/ICMP/IPv6/DHCP、UDP/TCP、OSPF、BGP、VXLAN/EVPN）、全部 38 场景两次运行完全一致、全部内容校验。
+- `bun test`：协议常量与数值断言（字段位宽、类型号、端口、定时器、选路顺序）、校验和/TTL/分片、LPM、时间线 fold/快照/seek、各类协议场景行为（以太网/VLAN/STP/LACP、ARP、IPv4/ICMP/IPv6/DHCP、UDP/TCP、OSPF、BGP、VXLAN/EVPN）、全部 44 场景两次运行完全一致、全部内容校验。
 - `bun run validate`：当前输出 `0 errors, 0 warnings`。
 - `bun run build`、`bun run build:single` 均跑通；按后续要求不再构建/生成 Bun 可执行程序。
 
@@ -154,6 +154,6 @@ hopwise/
 ### 其他说明 / 已知取舍
 
 - **单文件 HTML**：需求给出的 `bun build --compile --target=browser ./dist/index.html --outdir=dist-single` 不适用于浏览器单文件产物；按 §15.1 允许的 fallback 采用 Vite 内联插件方案（`scripts/build-single.ts` + `vite.config.ts` 的 `hopwise-single-inline`，同时 `inlineDynamicImports`/关闭 CSS 拆分），产出 `dist-single/index.html`，已实测可生成。
-- **路由**：采用 hash 路由 `#/<chapter>/<scenario>`（静态托管/单文件双击打开均可用），启动/切换场景同步 URL；`/chapter/scenario` 路径在可执行服务器下也回退到 `index.html`。
+- **路由**：采用 hash 路由 `#/<chapter>/<scenario>`（静态托管的根/子路径和单文件双击打开均可用），启动/切换场景同步 URL；按后续要求不再提供 Bun 可执行服务器。
 - **可选/暂未做**：时间线对比开关（§19 建议 M7 可选，已移除未使用的 `previousTimeline` 缓存）；PNG/PDF 导出（§19 建议不做）；参数持久化（按 §19 建议只持久化语言/主题）；不内联字体；无后端；真实 pcap/hex 导入不做（§2.2 Out of Scope）。
-- **性能**：首屏内容分章懒加载，主包约 146KB gzip，单章场景 chunk 约 2–10KB gzip；`stateAt` 每 50 事件快照缓存；舞台只使用 SVG 与 transform/opacity。场景时长可能因协议真实定时器较长（TCP 2MSL 240s、OSPF Dead 40s、MAC 老化 300s），可用步骤跳转/拖动/倍速；不为此篡改协议默认值。
+- **性能**：首屏内容分章懒加载，主包约 174 kB gzip（约 537 kB raw），单章场景 chunk 约 2–10 kB gzip；`stateAt` 使用持久化增量折叠与按需检查点（不整表深拷贝）；舞台只使用 SVG 与 transform/opacity。场景时长可能因协议真实定时器较长（TCP 2MSL 240s、OSPF Dead 40s、MAC 老化 300s），可用步骤跳转/拖动/倍速；不为此篡改协议默认值。
