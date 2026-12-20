@@ -283,12 +283,23 @@ export function rerun(): void {
   const sc = scenario();
   if (!sc) return;
   const prev = timeline();
+  const prevTime = time();
+  const wasPlaying = playing();
   const tl = runScenario(sc, { params: { ...paramValues() }, faultOverrides: { ...faultValues() } });
   setPreviousTimeline(prev);
   setTimeline(tl);
   flush();
-  resetPlayerForTimeline();
+  // Keep the current playback position when parameters/faults are re-run.
+  const t = Math.max(0, Math.min(tl.duration, prevTime));
+  setTime(t);
   flush();
+  if (wasPlaying && t < tl.duration - 0.001) setPlayingState(true);
+  else if (wasPlaying) setPlayingState(false);
+}
+
+/** Live slider drag preview: update displayed value without re-running the simulation. */
+export function setParamDraft(id: string, value: number | string | boolean): void {
+  setParamValues((prev) => ({ ...prev, [id]: value }));
 }
 
 export function setParam(id: string, value: number | string | boolean): void {

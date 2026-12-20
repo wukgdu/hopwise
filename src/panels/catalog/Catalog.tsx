@@ -4,7 +4,7 @@ import { Slider as KSlider } from '@kobalte/core/slider';
 import {
   catalog, chapterId, scenario, scenarioList, ensureChapterList, selectScenarioById, sidebarCollapsed,
   paramsOpen, setParamsOpen, faultsOpen, setFaultsOpen, paramValues, faultValues,
-  setParam, toggleFault, resetParamsAndFaults, loading,
+  setParam, setParamDraft, toggleFault, resetParamsAndFaults, loading,
 } from '../../app/store.ts';
 import { lang, pick, t } from '../../i18n/lang.ts';
 import { chapterGroup, protoMeta } from '../../i18n/labels.ts';
@@ -70,7 +70,8 @@ export default function Catalog() {
             minValue={p.min ?? 0}
             maxValue={p.max ?? 100}
             step={p.step ?? 1}
-            onChange={(v: number[]) => setParam(p.id, v[0])}
+            onChange={(v: number[]) => setParamDraft(p.id, v[0])}
+            onChangeEnd={(v: number[]) => setParam(p.id, v[0])}
             aria-label={pick(p.label)}
           >
             <KSlider.Track class="k-slider-track">

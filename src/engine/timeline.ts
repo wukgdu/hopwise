@@ -181,25 +181,264 @@ export function applyEvent(state: SimState, ev: SimEvent): void {
   state.t = ev.t;
 }
 
-interface CacheEntry { eventCount: number; state: SimState }
-
-const cacheMap = new WeakMap<Timeline, CacheEntry[]>();
-
-function getCache(tl: Timeline): CacheEntry[] {
-  let cache = cacheMap.get(tl);
-  if (cache) return cache;
-  const init = (tl as TimelineWithInitial).initialState ?? emptyState();
-  const state = cloneState(init);
-  cache = [{ eventCount: 0, state: cloneState(state) }];
-  for (let i = 0; i < tl.events.length; i++) {
-    applyEvent(state, tl.events[i]);
-    if ((i + 1) % SNAPSHOT_INTERVAL === 0) {
-      cache.push({ eventCount: i + 1, state: cloneState(state) });
+/** Persistent (copy-on-write) event application: shares untouched nodes/packets/rows. */
+function applyEventPersistent(prev: SimState, ev: SimEvent): SimState {
+  const d = ev.data ?? {};
+  let state: SimState = { ...prev, t: ev.t };
+  switch (ev.kind) {
+    case 'net.link': {
+      if (d.linkId && prev.links[d.linkId]) {
+        const old = prev.links[d.linkId];
+        const next: Link = { ...old };
+        if (d.up !== undefined) next.up = d.up;
+        if (typeof d.loss === 'number') next.loss = d.loss;
+        if (typeof d.mtu === 'number') next.mtu = d.mtu;
+        if (typeof d.cost === 'number') next.cost = d.cost;
+        state = { ...state, links: { ...prev.links, [d.linkId]: next } };
+      } else if (d.link) {
+        state = { ...state, links: { ...prev.links, [d.link.id]: structuredClone(d.link) } };
+      }
+      break;
     }
+    case 'net.tx': {
+      const pkt: Packet | undefined = d.packet;
+      const id: string | undefined = pkt?.id ?? d.packetId ?? ev.packet;
+      if (!id) break;
+      const layers = pkt ? pkt.layers : (prev.packets[id]?.layers ?? []);
+      state = {
+        ...state,
+        packets: {
+          ...prev.packets,
+          [id]: {
+            id, status: 'in-flight', fromNode: d.fromNode, toNode: d.toNode,
+            linkId: d.linkId ?? ev.link, txT: ev.t, arriveT: d.arriveT, progress: 0,
+            layers, origin: d.origin, target: d.target,
+          },
+        },
+      };
+      break;
+    }
+    case 'net.rx': {
+      const id: string | undefined = d.packetId ?? d.packet?.id ?? ev.packet;
+      if (!id) break;
+      const existing = prev.packets[id];
+      if (existing) {
+        const next = { ...existing, status: 'arrived' as const, toNode: d.node ?? existing.toNode };
+        if (d.arriveT !== undefined || existing.arriveT === undefined) next.progress = 1;
+        if (d.packet?.layers) next.layers = d.packet.layers;
+        state = { ...state, packets: { ...prev.packets, [id]: next } };
+      } else if (d.packet) {
+        state = {
+          ...state,
+          packets: {
+            ...prev.packets,
+            [id]: {
+              id, status: 'arrived', toNode: d.node, layers: d.packet.layers,
+              txT: ev.t, arriveT: ev.t, progress: 1, fromNode: d.fromNode,
+            },
+          },
+        };
+      }
+      break;
+    }
+    case 'net.drop': {
+      const id: string | undefined = d.packetId ?? ev.packet;
+      if (!id) break;
+      const existing = prev.packets[id];
+      if (existing) {
+        state = {
+          ...state,
+          packets: {
+            ...prev.packets,
+            [id]: { ...existing, status: 'dropped', dropReason: d.reason, toNode: d.node ?? existing.toNode },
+          },
+        };
+      } else if (d.packet) {
+        state = {
+          ...state,
+          packets: {
+            ...prev.packets,
+            [id]: {
+              id, status: 'dropped', dropReason: d.reason, toNode: d.node, layers: d.packet.layers,
+              txT: ev.t, arriveT: ev.t, progress: 0.5,
+            },
+          },
+        };
+      }
+      break;
+    }
+    case 'table.insert':
+    case 'table.update': {
+      const kind: TableKind | undefined = ev.table?.kind ?? d.tableKind;
+      const nodeId = ev.node;
+      if (!kind || !nodeId) break;
+      const prevNode = prev.nodes[nodeId];
+      if (!prevNode) break;
+      const oldTable = prevNode.tables[kind] ?? createTable(kind);
+      const rows = [...oldTable.rows];
+      const row: Row | undefined = d.row;
+      if (row) {
+        const copy: Row = { ...row, cells: { ...row.cells }, meta: { ...(row.meta ?? {}), updatedAt: ev.t } };
+        const idx = rows.findIndex((r) => r.id === copy.id);
+        if (idx >= 0) rows[idx] = copy;
+        else rows.push(copy);
+      } else if (d.rowId && d.patch) {
+        const idx = rows.findIndex((r) => r.id === d.rowId);
+        if (idx >= 0) {
+          const existing = rows[idx];
+          rows[idx] = {
+            ...existing,
+            cells: { ...existing.cells, ...(d.patch.cells ?? {}) },
+            meta: { ...(existing.meta ?? {}), ...(d.patch.meta ?? {}), updatedAt: ev.t },
+          };
+        }
+      }
+      const newTable = { ...oldTable, rows };
+      const newNode: Node = { ...prevNode, tables: { ...prevNode.tables, [kind]: newTable } };
+      state = { ...state, nodes: { ...prev.nodes, [nodeId]: newNode } };
+      break;
+    }
+    case 'table.remove':
+    case 'table.age': {
+      const kind: TableKind | undefined = ev.table?.kind ?? d.tableKind;
+      const nodeId = ev.node;
+      if (!kind || !nodeId) break;
+      const prevNode = prev.nodes[nodeId];
+      const oldTable = prevNode?.tables[kind];
+      if (!prevNode || !oldTable) break;
+      let rows = [...oldTable.rows];
+      if (d.remove) {
+        const removeIds = new Set(d.remove as string[]);
+        rows = rows.filter((r) => !removeIds.has(r.id));
+      }
+      if (d.patch && ev.table?.rowId) {
+        const idx = rows.findIndex((r) => r.id === ev.table?.rowId);
+        if (idx >= 0) {
+          const existing = rows[idx];
+          rows[idx] = {
+            ...existing,
+            cells: { ...existing.cells, ...(d.patch.cells ?? {}) },
+            meta: { ...(existing.meta ?? {}), ...(d.patch.meta ?? {}) },
+          };
+        }
+      }
+      if (d.age !== undefined && ev.table?.rowId) {
+        const idx = rows.findIndex((r) => r.id === ev.table?.rowId);
+        if (idx >= 0) {
+          const existing = rows[idx];
+          rows[idx] = { ...existing, cells: { ...existing.cells, age: String(d.age) } };
+        }
+      }
+      const newTable = { ...oldTable, rows };
+      const newNode: Node = { ...prevNode, tables: { ...prevNode.tables, [kind]: newTable } };
+      state = { ...state, nodes: { ...prev.nodes, [nodeId]: newNode } };
+      break;
+    }
+    case 'proto.state': {
+      const nodeId = ev.node;
+      if (!nodeId) break;
+      const prevNode = prev.nodes[nodeId];
+      if (!prevNode) break;
+      const key = d.machine as string;
+      const old = prevNode.machines[key];
+      const def = stateMachines[key];
+      const nextInst: StateMachineInstance = old
+        ? {
+            ...old,
+            current: d.to,
+            history: [...old.history, { t: ev.t, from: d.from, to: d.to, reason: d.reason ?? { zh: '', en: '' }, eventId: ev.id }],
+          }
+        : {
+            proto: d.proto ?? def?.proto ?? 'ethernet',
+            states: d.states ?? def?.states.map((x) => x.name) ?? [d.from, d.to],
+            current: d.to,
+            history: [{ t: ev.t, from: d.from, to: d.to, reason: d.reason ?? { zh: '', en: '' }, eventId: ev.id }],
+          };
+      if (!old) nextInst.current = d.from;
+      if (!old) {
+        // fresh instance starts at `from`, then records the transition
+        nextInst.current = d.to;
+      }
+      const newNode: Node = { ...prevNode, machines: { ...prevNode.machines, [key]: nextInst } };
+      state = { ...state, nodes: { ...prev.nodes, [nodeId]: newNode } };
+      break;
+    }
+    case 'explain.marker': {
+      if (d.updateNode && d.nodeId) {
+        const n = prev.nodes[d.nodeId];
+        if (n && d.patch) {
+          state = { ...state, nodes: { ...prev.nodes, [d.nodeId]: { ...n, ...d.patch } } };
+        }
+      }
+      if (d.ifaceUpdate && d.nodeId) {
+        const n = (state.nodes[d.nodeId] ?? prev.nodes[d.nodeId]);
+        if (n) {
+          let changed = false;
+          const ifaces = n.ifaces.map((i) => {
+            if (i.id !== d.ifaceUpdate.ifaceId) return i;
+            changed = true;
+            return { ...i, ...(d.ifaceUpdate.patch ?? {}) };
+          });
+          if (changed) {
+            state = { ...state, nodes: { ...state.nodes, [d.nodeId]: { ...n, ifaces } } };
+          }
+        }
+      }
+      break;
+    }
+    default:
+      break;
   }
-  cache.push({ eventCount: tl.events.length, state: cloneState(state) });
-  cacheMap.set(tl, cache);
+  return state;
+}
+
+interface TimelineCache {
+  checkpoints: Map<number, SimState>;
+  lastK: number;
+  lastBase: SimState;
+}
+
+const cacheMap = new WeakMap<Timeline, TimelineCache>();
+
+function getTimelineCache(tl: Timeline): TimelineCache {
+  let cache = cacheMap.get(tl);
+  if (!cache) {
+    const initial = (tl as TimelineWithInitial).initialState ?? emptyState();
+    cache = { checkpoints: new Map([[0, initial]]), lastK: 0, lastBase: initial };
+    cacheMap.set(tl, cache);
+  }
   return cache;
+}
+
+function baseStateAt(tl: Timeline, k: number): SimState {
+  const cache = getTimelineCache(tl);
+  if (cache.lastK === k) return cache.lastBase;
+  if (cache.lastK < k) {
+    let state = cache.lastBase;
+    for (let i = cache.lastK; i < k; i++) {
+      state = applyEventPersistent(state, tl.events[i]);
+      if ((i + 1) % SNAPSHOT_INTERVAL === 0) cache.checkpoints.set(i + 1, state);
+    }
+    cache.lastK = k;
+    cache.lastBase = state;
+    return state;
+  }
+  // Backward seek: start from nearest checkpoint <= k and fold forward.
+  let cp = Math.floor(k / SNAPSHOT_INTERVAL) * SNAPSHOT_INTERVAL;
+  while (cp > 0 && !cache.checkpoints.has(cp)) cp -= SNAPSHOT_INTERVAL;
+  let state = cache.checkpoints.get(cp);
+  if (!state) {
+    state = (tl as TimelineWithInitial).initialState ?? emptyState();
+    cp = 0;
+    cache.checkpoints.set(0, state);
+  }
+  for (let i = cp; i < k; i++) {
+    state = applyEventPersistent(state, tl.events[i]);
+    if ((i + 1) % SNAPSHOT_INTERVAL === 0) cache.checkpoints.set(i + 1, state);
+  }
+  cache.lastK = k;
+  cache.lastBase = state;
+  return state;
 }
 
 export function eventCountAt(tl: Timeline, t: number): number {
@@ -214,24 +453,25 @@ export function eventCountAt(tl: Timeline, t: number): number {
 }
 
 export function stateAt(tl: Timeline, t: number): SimState {
-  const cache = getCache(tl);
   const k = eventCountAt(tl, t);
-  let snap = cache[0];
-  for (const entry of cache) {
-    if (entry.eventCount <= k) snap = entry;
-    else break;
-  }
-  const state = cloneState(snap.state);
-  for (let i = snap.eventCount; i < k; i++) applyEvent(state, tl.events[i]);
-  state.t = t;
-  // interpolate in-flight packet progress
-  for (const p of Object.values(state.packets)) {
+  const base = baseStateAt(tl, k);
+  // Interpolate in-flight packet progress in a shallow view; table/node data is shared and immutable.
+  let changedPackets: Record<string, import('./types.ts').PacketState> | undefined;
+  for (const [id, p] of Object.entries(base.packets)) {
     if (p.status === 'in-flight' && p.arriveT !== undefined && p.txT <= t) {
       const span = p.arriveT - p.txT;
-      p.progress = span <= 0 ? 1 : Math.max(0, Math.min(1, (t - p.txT) / span));
+      const progress = span <= 0 ? 1 : Math.max(0, Math.min(1, (t - p.txT) / span));
+      if (progress !== p.progress) {
+        if (!changedPackets) changedPackets = {};
+        changedPackets[id] = { ...p, progress };
+      }
     }
   }
-  return state;
+  return {
+    ...base,
+    t,
+    packets: changedPackets ? { ...base.packets, ...changedPackets } : base.packets,
+  };
 }
 
 /** Return the latest packet snapshot by id across the timeline up to t. */

@@ -33,6 +33,15 @@ describe('timeline folding, snapshots and seek', () => {
     expect(b.nodes.R1.tables['ospf.neighbor']!.rows[0].cells.state).not.toBe(a.nodes.R1.tables['ospf.neighbor']!.rows[0].cells.state);
   });
 
+  it('keeps previously returned states immutable when seeking forward/backward', async () => {
+    const s = (await loadScenario('l2.stp', 'stp.root-election'))!;
+    const tl = runScenario(s);
+    const a = stateAt(tl, tl.duration * 0.7);
+    const snapshot = JSON.stringify(a);
+    for (const t of [tl.duration, 0, tl.duration * 0.2, tl.duration * 0.7]) stateAt(tl, t);
+    expect(JSON.stringify(a)).toBe(snapshot);
+  });
+
   it('stateAt interpolates in-flight packet progress', async () => {
     const s = (await loadScenario('l3.arp', 'arp.request-reply'))!;
     const tl = runScenario(s);
