@@ -1,0 +1,101 @@
+:root {
+  /* design §10.1 neutral */
+  --bg: #F8FAFC;
+  --surface: #FFFFFF;
+  --surface-muted: #F1F5F9;
+  --border: #E2E8F0;
+  --text: #0F172A;
+  --text-muted: #475569;
+  /* design §10.2 interaction / semantic */
+  --primary: #0EA5E9;
+  --highlight: #FACC15;
+  --success: #22C55E;
+  --warning: #F59E0B;
+  --danger: #EF4444;
+  /* design §10.3 protocol layer colors */
+  --proto-eth: #38BDF8;
+  --proto-vlan: #FACC15;
+  --proto-arp: #FB923C;
+  --proto-ipv4: #60A5FA;
+  --proto-ipv6: #22D3EE;
+  --proto-icmp: #34D399;
+  --proto-tcp: #4ADE80;
+  --proto-udp: #A3E635;
+  --proto-ospf: #2DD4BF;
+  --proto-bgp: #F472B6;
+  /* fonts §10.6 */
+  --font-zh: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-en: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+:root[data-theme="dark"] {
+  --bg: #0B1220;
+  --surface: #111827;
+  --surface-muted: #1F2937;
+  --border: #334155;
+  --text: #E5E7EB;
+  --text-muted: #94A3B8;
+  --primary: #38BDF8;
+  --highlight: #FDE047;
+  --success: #4ADE80;
+  --warning: #FBBF24;
+  --danger: #F87171;
+  --proto-eth: #7DD3FC;
+  --proto-vlan: #FDE047;
+  --proto-arp: #FDBA74;
+  --proto-ipv4: #93C5FD;
+  --proto-ipv6: #67E8F9;
+  --proto-icmp: #6EE7B7;
+  --proto-tcp: #86EFAC;
+  --proto-udp: #BEF264;
+  --proto-ospf: #5EEAD4;
+  --proto-bgp: #F9A8D4;
+}
+
+:root[lang="zh"] {
+  --font-body: var(--font-zh);
+}
+:root[lang="en"] {
+  --font-body: var(--font-en);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+button, input, select {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--primary) 25%, transparent);
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}

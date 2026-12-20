@@ -1,0 +1,8 @@
+node_modules/
+dist/
+dist-single/
+*.log
+.DS_Store
+
+# RFC 原文按需下载（保留索引 README）
+docs/rfcs/*.txt

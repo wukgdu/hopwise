@@ -1,0 +1,547 @@
+import { describe, expect, it } from 'bun:test';
+import { loadScenario } from '../../src/content/catalog.ts';
+import { runScenario } from '../../src/engine/sim.ts';
+import { stateAt, eventsForStep } from '../../src/engine/timeline.ts';
+import { findField, findLayer, layerFields } from '../../src/engine/packet.ts';
+import { VXLAN_OVERHEAD } from '../../src/engine/protocols/vxlan.ts';
+
+async function tlOf(chapter: any, id: string, opts: any = {}) {
+  const s = await loadScenario(chapter, id);
+  if (!s) throw new Error(`missing scenario ${id}`);
+  return { s, tl: runScenario(s, opts) };
+}
+
+function packetFieldsFromEvents(tl: any, fieldId: string) {
+  const out: Array<{ value: any; t: number; node?: string }> = [];
+  for (const ev of tl.events) {
+    const pkt = ev.data?.packet;
+    if (!pkt) continue;
+    const f = findField(pkt, fieldId);
+    if (f) out.push({ value: f.field.value, t: ev.t, node: ev.node });
+  }
+  return out;
+}
+
+describe('L2 protocols', () => {
+  it('Ethernet: learns source MAC, floods unknown unicast, forwards known unicast, ages entries', async () => {
+    const { tl } = await tlOf('l2.ethernet', 'ethernet.mac-flood');
+    const floods = tl.events.filter((e) => e.kind === 'net.flood');
+    expect(floods.length).toBeGreaterThanOrEqual(2);
+    expect(floods[0].data.reason).toBe('unknown-unicast');
+    expect(floods[1].data.reason).toBe('broadcast');
+    const final = stateAt(tl, tl.duration);
+    expect(final.nodes.S1.tables.mac!.rows.length).toBe(0); // aged after 301s
+    const mid = stateAt(tl, 50);
+    expect(mid.nodes.S1.tables.mac!.rows.some((r) => r.cells.mac === '00:aa:00:00:00:01' && r.cells.port === 'p1')).toBe(true);
+    const learning = stateAt(tl, 130);
+    expect(learning.nodes.S1.tables.mac!.rows.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('VLAN: tags on access ingress, carries tag on trunk, drops disallowed VID, isolates broadcast', async () => {
+    const { tl } = await tlOf('l2.vlan', 'vlan.access-trunk');
+    expect(packetFieldsFromEvents(tl, 'vlan.vid').some((x) => x.value === 10)).toBe(true);
+    expect(tl.events.some((e) => e.kind === 'net.drop' && e.data.reason === 'vlan-not-allowed' && e.data.vid === 30)).toBe(true);
+    expect(tl.events.some((e) => e.kind === 'proto.decision' && e.data.kind === 'vlan.access-tag')).toBe(true);
+    const iso = await tlOf('l2.vlan', 'vlan.isolation');
+    const flood = iso.tl.events.find((e) => e.kind === 'net.flood')!;
+    expect(flood.data.ports).toEqual(['p2']);
+    expect(flood.data.blockedPorts).toEqual(['p3']);
+  });
+
+  it('STP: elects lowest bridge ID root, blocks alternate port, reconverges after link down', async () => {
+    const { tl } = await tlOf('l2.stp', 'stp.root-election');
+    const final = stateAt(tl, 1000);
+    const sw1ports = final.nodes.SW1.tables['stp.port']!.rows;
+    const sw2ports = final.nodes.SW2.tables['stp.port']!.rows;
+    const sw3ports = final.nodes.SW3.tables['stp.port']!.rows;
+    expect(sw1ports.every((r) => r.cells.role === 'Designated')).toBe(true);
+    expect([...sw2ports, ...sw3ports].some((r) => r.cells.role === 'Root')).toBe(true);
+    expect([...sw2ports, ...sw3ports].some((r) => r.cells.role === 'Alternate' && r.cells.state === 'Discarding')).toBe(true);
+    expect(tl.events.some((e) => e.kind === 'net.link' && e.data.up === false && e.data.linkId === 'L23')).toBe(true);
+    expect(tl.events.some((e) => e.kind === 'proto.timer' && e.data.timer === 'STP Hello' && e.data.durationMs === 2000)).toBe(true);
+  });
+
+  it('LACP: negotiates two member links, reports active/passive, removes member', async () => {
+    const { tl } = await tlOf('l2.lacp', 'lacp.negotiate');
+    expect(tl.events.some((e) => e.kind === 'proto.state' && e.node === 'SW1' && e.data.to === 'Forwarding')).toBe(true);
+    expect(tl.events.some((e) => e.kind === 'proto.decision' && e.data.kind === 'lacp.hash')).toBe(true);
+    const final = stateAt(tl, tl.duration);
+    expect(final.nodes.SW1.tables['lacp.port']!.rows.find((r) => r.id === 'lacp.port:SW1:p2')!.cells.state).toBe('Detached');
+    expect(tl.events.some((e) => e.kind === 'net.link' && e.data.linkId === 'L2' && e.data.up === false)).toBe(true);
+    const lacpPacket = tl.events.find((e) => e.data?.packet && findLayer(e.data.packet, 'lacp'))!.data.packet;
+    expect(findField(lacpPacket, 'lacp.subtype')!.field.value).toBe(1);
+    expect(findField(lacpPacket, 'lacp.version')!.field.value).toBe(1);
+    expect(findLayer(lacpPacket, 'lacp')!.bitOffset).toBe(14 * 8);
+  });
+});
+
+describe('ARP / IPv4 / ICMP / IPv6 / DHCP / UDP', () => {
+  it('ARP: broadcasts request with OPER=1, learns, unicasts OPER=2 reply, caches and ages', async () => {
+    const { tl } = await tlOf('l3.arp', 'arp.request-reply');
+    const opers = packetFieldsFromEvents(tl, 'arp.oper').map((x) => x.value);
+    expect(opers).toContain(1);
+    expect(opers).toContain(2);
+    const req = tl.events.find((e) => e.data?.packet && findField(e.data.packet, 'arp.oper')?.field.value === 1)!.data.packet;
+    expect(findField(req, 'eth.dst')!.field.value).toBe('ff:ff:ff:ff:ff:ff');
+    expect(findField(req, 'arp.tha')!.field.value).toBe('00:00:00:00:00:00');
+    const mid = stateAt(tl, 100);
+    expect(mid.nodes['PC-A'].tables.arp!.rows.find((r) => r.cells.ip === '10.0.0.2')!.cells.mac).toBe('00:bb:00:00:00:02');
+    expect(mid.nodes['PC-B'].tables.arp!.rows.find((r) => r.cells.ip === '10.0.0.1')!.cells.mac).toBe('00:aa:00:00:00:01');
+    expect(tl.events.some((e) => e.kind === 'table.age')).toBe(true);
+    const final = stateAt(tl, tl.duration);
+    expect(final.nodes['PC-A'].tables.arp!.rows.length).toBe(0);
+  });
+
+  it('ARP gateway: resolves gateway MAC rather than remote host MAC', async () => {
+    const { tl } = await tlOf('l3.arp', 'arp.gateway');
+    const requests = tl.events
+      .filter((e) => e.kind === 'net.tx' && e.data?.packet && findField(e.data.packet, 'arp.oper')?.field.value === 1 && findField(e.data.packet, 'eth.src')?.field.value === '00:aa:00:00:00:01')
+      .map((e) => findField(e.data.packet, 'arp.tpa')!.field.value);
+    expect(requests.length).toBeGreaterThan(0);
+    expect(requests).toContain('10.0.0.1');
+    expect(requests).not.toContain('10.0.1.2');
+    const mid = stateAt(tl, 300);
+    expect(mid.nodes['PC-A'].tables.arp!.rows.find((r) => r.cells.ip === '10.0.0.1')!.cells.mac).toBe('00:11:00:00:00:01');
+  });
+
+  it('ARP gratuitous and proxy ARP', async () => {
+    const { tl } = await tlOf('l3.arp', 'arp.gratuitous-proxy');
+    const grat = tl.events.find((e) => e.kind === 'app.send' && e.data.action === 'arp.gratuitous');
+    expect(grat).toBeTruthy();
+    const pkt = tl.events.find((e) => e.kind === 'net.tx' && e.data?.packet && findField(e.data.packet, 'arp.spa')?.field.value === '10.0.0.2' && findField(e.data.packet, 'arp.tpa')?.field.value === '10.0.0.2')!.data.packet;
+    expect(findField(pkt, 'arp.oper')!.field.value).toBe(1);
+    expect(findField(pkt, 'arp.tha')!.field.value).toBe('00:aa:00:00:00:01');
+    expect(tl.events.some((e) => e.kind === 'proto.decision' && e.data.kind === 'arp.proxy')).toBe(true);
+    const proxied = tl.events.find((e) => e.kind === 'proto.decision' && e.data.kind === 'arp.proxy')!;
+    expect(proxied.data.winner).toBe('00:aa:00:00:00:01');
+  });
+
+  it('IPv4: per-hop TTL decrement and checksum recomputation, LPM, fragmentation', async () => {
+    const { tl } = await tlOf('l3.ipv4', 'ipv4.hop-by-hop');
+    const ttls = packetFieldsFromEvents(tl, 'ipv4.ttl').map((x) => x.value);
+    expect(ttls).toContain(64);
+    expect(ttls).toContain(63);
+    expect(ttls).toContain(62);
+    const checksums = new Set(packetFieldsFromEvents(tl, 'ipv4.checksum').map((x) => x.value));
+    expect(checksums.size).toBeGreaterThanOrEqual(3);
+    const lpm = await tlOf('l3.ipv4', 'ipv4.lpm');
+    const matches = lpm.tl.events.filter((e) => e.kind === 'proto.decision' && e.data.kind === 'ipv4.route').map((e) => [e.data.destination, e.data.matchedPrefix, e.data.nextHop]);
+    expect(matches).toContainEqual(['10.1.2.9', '10.1.2.0/24', '10.0.0.2']);
+    expect(matches).toContainEqual(['10.1.5.9', '10.1.0.0/16', '10.0.0.3']);
+    expect(matches).toContainEqual(['10.9.9.9', '10.0.0.0/8', '10.0.0.4']);
+    expect(matches).toContainEqual(['8.8.8.8', '0.0.0.0/0', '10.0.0.5']);
+    const frag = await tlOf('l3.ipv4', 'ipv4.fragment');
+    const fragDecisions = frag.tl.events.filter((e) => e.kind === 'proto.decision' && e.data.kind === 'ipv4.fragment');
+    expect(fragDecisions.length).toBeGreaterThanOrEqual(2);
+    expect(fragDecisions[0].data.offsetBytes).toBe(0);
+    expect(fragDecisions[0].data.mf).toBe(true);
+    expect(fragDecisions[1].data.offsetBytes % 8).toBe(0);
+    expect(fragDecisions.some((e) => e.data.mf === false)).toBe(true);
+  });
+
+  it('ICMP: ping Echo 8/0, traceroute Time Exceeded 11, unreachable Type 3', async () => {
+    const ping = await tlOf('l3.icmp', 'icmp.ping');
+    const icmpTypes = packetFieldsFromEvents(ping.tl, 'icmp.type').map((x) => x.value);
+    expect(icmpTypes).toContain(8);
+    expect(icmpTypes).toContain(0);
+    const tr = await tlOf('l3.icmp', 'icmp.traceroute');
+    expect(tr.tl.events.some((e) => e.kind === 'app.recv' && e.data.action === 'traceroute.time-exceeded')).toBe(true);
+    expect(packetFieldsFromEvents(tr.tl, 'icmp.type').map((x) => x.value)).toContain(11);
+    const un = await tlOf('l3.icmp', 'icmp.unreachable');
+    expect(packetFieldsFromEvents(un.tl, 'icmp.type').map((x) => x.value)).toContain(3);
+    expect(packetFieldsFromEvents(un.tl, 'icmp.code').map((x) => x.value)).toContain(3);
+  });
+
+  it('IPv6: ND NS/NA, SLAAC address generation, hop limit decrement', async () => {
+    const nd = await tlOf('l3.ipv6', 'ipv6.nd');
+    const icmp6Types = packetFieldsFromEvents(nd.tl, 'icmpv6.type').map((x) => x.value);
+    expect(icmp6Types).toContain(135);
+    expect(icmp6Types).toContain(136);
+    const ndState = stateAt(nd.tl, nd.tl.duration);
+    expect(ndState.nodes['PC-A'].tables['ipv6.neighbor']!.rows.some((r) => r.cells.ipv6 === '2001:db8:1::20' && r.cells.mac === '00:bb:00:00:00:02')).toBe(true);
+    const slaac = await tlOf('l3.ipv6', 'ipv6.slaac');
+    const slaacFinal = stateAt(slaac.tl, slaac.tl.duration);
+    const addr = slaacFinal.nodes['PC-A'].ifaces[0].ip ?? '';
+    expect(addr.startsWith('2001:db8:1::')).toBe(true);
+    expect(addr.length).toBeGreaterThan(10);
+    const fwd = await tlOf('l3.ipv6', 'ipv6.forward');
+    const hops = fwd.tl.events.filter((e) => e.kind === 'proto.decision' && e.data.kind === 'ipv6.forward');
+    expect(hops.length).toBeGreaterThanOrEqual(1);
+    expect(hops[0].data.hopLimitBefore - hops[0].data.hopLimitAfter).toBe(1);
+    expect(fwd.tl.events.some((e) => e.kind === 'app.recv' && e.data.action === 'ping6.echo-reply')).toBe(true);
+  });
+
+  it('DHCP: DORA exchanges all 4 message types and renew at T1; relay sets giaddr', async () => {
+    const dora = await tlOf('l3.dhcp', 'dhcp.dora');
+    const types = packetFieldsFromEvents(dora.tl, 'dhcp.msgType').map((x) => x.value);
+    expect(types).toContain(1);
+    expect(types).toContain(2);
+    expect(types).toContain(3);
+    expect(types).toContain(5);
+    expect(dora.tl.events.some((e) => e.kind === 'proto.timer' && e.data.timer === 'DHCP T1 (Renewal)')).toBe(true);
+    const mid = stateAt(dora.tl, 600);
+    expect(mid.nodes['PC-A'].ifaces[0].ip).toBe('10.0.0.50');
+    expect(mid.nodes['PC-A'].ifaces[0].mask).toBe('255.255.255.0');
+    const relay = await tlOf('l3.dhcp', 'dhcp.relay');
+    const giaddrs = packetFieldsFromEvents(relay.tl, 'dhcp.giaddr').map((x) => x.value);
+    expect(giaddrs).toContain('10.0.0.1');
+    expect(relay.tl.events.some((e) => e.kind === 'app.recv' && e.data.action === 'dhcp.relay')).toBe(true);
+    expect(packetFieldsFromEvents(relay.tl, 'udp.dstPort').map((x) => x.value)).toEqual(expect.arrayContaining([67, 68]));
+  });
+
+  it('UDP: port demultiplexing and non-zero computed checksum', async () => {
+    const { tl } = await tlOf('l4.udp', 'udp.ports-checksum');
+    const dstPorts = packetFieldsFromEvents(tl, 'udp.dstPort').map((x) => x.value);
+    expect(dstPorts).toContain(53);
+    expect(dstPorts).toContain(161);
+    const csums = packetFieldsFromEvents(tl, 'udp.checksum').map((x) => x.value);
+    expect(csums.some((c) => Number(c) !== 0)).toBe(true);
+    const recv = tl.events.filter((e) => e.kind === 'app.recv' && e.data.action === 'udp.recv');
+    expect(recv.map((e) => e.data.dstPort)).toEqual(expect.arrayContaining([53, 161]));
+  });
+});
+
+describe('TCP', () => {
+  it('three-way handshake sequence/ack numbers, FSM states and data ACKs', async () => {
+    const { tl } = await tlOf('l4.tcp', 'tcp.handshake-data');
+    const states = tl.events.filter((e) => e.kind === 'proto.state').map((e) => [e.node, e.data.from, e.data.to]);
+    expect(states).toContainEqual(['PC-B', 'CLOSED', 'LISTEN']);
+    expect(states).toContainEqual(['PC-A', 'CLOSED', 'SYN_SENT']);
+    expect(states).toContainEqual(['PC-B', 'LISTEN', 'SYN_RCVD']);
+    expect(states).toContainEqual(['PC-A', 'SYN_SENT', 'ESTABLISHED']);
+    expect(states).toContainEqual(['PC-B', 'SYN_RCVD', 'ESTABLISHED']);
+    const synPackets = tl.events.filter((e) => e.kind === 'net.tx' && e.data?.packet && findField(e.data.packet, 'tcp.syn')?.field.value === 1 && findField(e.data.packet, 'tcp.ack')?.field.value === 0);
+    expect(synPackets.length).toBe(1);
+    const syn = synPackets[0].data.packet;
+    expect(findField(syn, 'tcp.seq')!.field.value).toBe(1000);
+    const synack = tl.events.find((e) => e.kind === 'net.tx' && e.data?.packet && findField(e.data.packet, 'tcp.syn')?.field.value === 1 && findField(e.data.packet, 'tcp.ack')?.field.value === 1)!.data.packet;
+    expect(findField(synack, 'tcp.seq')!.field.value).toBe(5000);
+    expect(findField(synack, 'tcp.ackNum')!.field.value).toBe(1001);
+    const dataAck = tl.events.filter((e) => e.kind === 'app.recv' && e.data.action === 'tcp.data');
+    expect(dataAck.length).toBe(2);
+    expect(dataAck[0].data.bytes).toBe(100);
+    const final = stateAt(tl, 250);
+    expect(final.nodes['PC-A'].tables['tcp.conn']!.rows[0].cells.state).toBe('ESTABLISHED');
+    expect(final.nodes['PC-A'].tables['tcp.conn']!.rows[0].cells.ack).toBe(String(5001));
+  });
+
+  it('teardown reaches TIME_WAIT and waits 2×MSL (240000ms by default)', async () => {
+    const { tl } = await tlOf('l4.tcp', 'tcp.teardown');
+    const states = tl.events.filter((e) => e.kind === 'proto.state').map((e) => [e.data.from, e.data.to]);
+    expect(states).toContainEqual(['ESTABLISHED', 'FIN_WAIT_1']);
+    expect(states).toContainEqual(['ESTABLISHED', 'CLOSE_WAIT']);
+    expect(states).toContainEqual(['FIN_WAIT_1', 'FIN_WAIT_2']);
+    expect(states).toContainEqual(['CLOSE_WAIT', 'LAST_ACK']);
+    expect(states).toContainEqual(['FIN_WAIT_2', 'TIME_WAIT']);
+    expect(states).toContainEqual(['LAST_ACK', 'CLOSED']);
+    expect(states).toContainEqual(['TIME_WAIT', 'CLOSED']);
+    const twTimer = tl.events.find((e) => e.kind === 'proto.timer' && e.data.timer === 'TIME_WAIT (2×MSL)' && e.data.phase === 'start');
+    expect(twTimer!.data.durationMs).toBe(240000); // MSL=2min per RFC 9293 §3.4.2
+    const closedAt = tl.events.find((e) => e.kind === 'proto.state' && e.node === 'PC-A' && e.data.to === 'CLOSED' && e.t > 1000);
+    expect(closedAt!.t).toBeGreaterThanOrEqual(240000);
+  });
+
+  it('retransmission uses same seq after RTO and then receives ACK', async () => {
+    const { tl } = await tlOf('l4.tcp', 'tcp.retransmit');
+    const dataPkts = tl.events.filter((e) => e.kind === 'net.tx' && e.data?.packet && findField(e.data.packet, 'tcp.srcPort')?.field.value === 40000 && findField(e.data.packet, 'tcp.psh')?.field.value === 1);
+    expect(dataPkts.length).toBeGreaterThanOrEqual(2);
+    expect(findField(dataPkts[0].data.packet, 'tcp.seq')!.field.value).toBe(1001);
+    expect(findField(dataPkts[1].data.packet, 'tcp.seq')!.field.value).toBe(1001);
+    expect(tl.events.some((e) => e.kind === 'proto.timer' && e.data.timer === 'TCP Retransmission' && e.data.phase === 'expire')).toBe(true);
+    expect(tl.events.some((e) => e.kind === 'net.drop' && e.data.reason === 'loss')).toBe(true);
+    expect(tl.events.some((e) => e.kind === 'app.recv' && e.data.action === 'tcp.data')).toBe(true);
+  });
+
+  it('congestion control emits IW, slow start, avoidance, fast retransmit and recovery', async () => {
+    const { tl } = await tlOf('l4.tcp', 'tcp.congestion');
+    const phases = tl.events.filter((e) => e.kind === 'proto.decision' && e.data.kind === 'tcp.congestion').map((e) => e.data.phase);
+    expect(phases).toContain('initial');
+    expect(phases).toContain('slow-start');
+    expect(phases).toContain('congestion-avoidance');
+    expect(phases).toContain('fast-retransmit');
+    expect(phases).toContain('fast-recovery');
+    const initial = tl.events.find((e) => e.data?.kind === 'tcp.congestion' && e.data.phase === 'initial')!;
+    expect(initial.data.mss).toBe(1460);
+    expect(initial.data.cwndMss).toBe(3); // 4380 bytes / 1460
+  });
+
+  it('RST aborts connection without FIN handshake', async () => {
+    const { tl } = await tlOf('l4.tcp', 'tcp.rst');
+    const states = tl.events.filter((e) => e.kind === 'proto.state').map((e) => [e.node, e.data.from, e.data.to]);
+    expect(states).toContainEqual(['PC-A', 'ESTABLISHED', 'CLOSED']);
+    expect(states).toContainEqual(['PC-B', 'ESTABLISHED', 'CLOSED']);
+    expect(states.some(([, from, to]) => from === 'FIN_WAIT_1' || to === 'FIN_WAIT_1')).toBe(false);
+    const rst = tl.events.find((e) => e.data?.packet && findField(e.data.packet, 'tcp.rst')?.field.value === 1);
+    expect(rst).toBeTruthy();
+  });
+});
+
+describe('Routing protocols', () => {
+  it('OSPF neighbor reaches Full through Init/2-Way/ExStart/Exchange/Loading', async () => {
+    const { tl } = await tlOf('rt.ospf', 'ospf.neighbor');
+    const seq = tl.events.filter((e) => e.kind === 'proto.state' && e.node === 'R1').map((e) => e.data.to);
+    expect(seq).toEqual(expect.arrayContaining(['Init', '2-Way', 'ExStart', 'Exchange', 'Loading', 'Full']));
+    expect(seq.indexOf('Init')).toBeLessThan(seq.indexOf('2-Way'));
+    expect(seq.indexOf('2-Way')).toBeLessThan(seq.indexOf('ExStart'));
+    expect(seq.indexOf('ExStart')).toBeLessThan(seq.indexOf('Exchange'));
+    expect(seq.indexOf('Exchange')).toBeLessThan(seq.indexOf('Loading'));
+    expect(seq.indexOf('Loading')).toBeLessThan(seq.indexOf('Full'));
+    const hello = tl.events.find((e) => e.data?.packet && findField(e.data.packet, 'ospf.type')?.field.value === 1)!.data.packet;
+    expect(findField(hello, 'ospf.version')!.field.value).toBe(2);
+    expect(findField(hello, 'ospf.hello.helloInterval')!.field.value).toBe(10);
+    expect(findField(hello, 'ospf.hello.deadInterval')!.field.value).toBe(40);
+    expect(findLayer(hello, 'ospf')!.bitOffset).toBe((14 + 20) * 8);
+    const final = stateAt(tl, 100);
+    expect(final.nodes.R1.tables['ospf.neighbor']!.rows[0].cells.state).toBe('Full');
+  });
+
+  it('OSPF DR/BDR election is non-preemptive and uses priority then Router ID', async () => {
+    const { tl } = await tlOf('rt.ospf', 'ospf.dr-election');
+    const elections = tl.events.filter((e) => e.kind === 'proto.decision' && e.data.kind === 'ospf.dr-election');
+    expect(elections.length).toBe(2);
+    expect(elections[0].data.winner).toBe('2.2.2.2');
+    expect(elections[0].data.bdr).toBe('3.3.3.3');
+    expect(elections[1].data.nonPreemptive).toBe(true);
+    expect(elections[1].data.winner).toBe('2.2.2.2'); // R1 priority raised to 200, no preemption
+  });
+
+  it('OSPF LSA flooding, SPF route installation and convergence withdrawal', async () => {
+    const { tl } = await tlOf('rt.ospf', 'ospf.flood-spf');
+    const lsdb = stateAt(tl, tl.duration).nodes.R2.tables['ospf.lsdb']!.rows;
+    expect(lsdb.some((r) => r.cells.advRouter === '1.1.1.1')).toBe(true);
+    const route = stateAt(tl, tl.duration).nodes.R2.tables.route!.rows.find((r) => r.cells.prefix === '10.0.0.0/24');
+    expect(route!.cells.nextHop).toBe('10.0.1.1');
+    expect(route!.cells.metric).toBe('10');
+    expect(route!.cells.source).toBe('OSPF');
+    const spfSteps = tl.events.filter((e) => e.kind === 'proto.decision' && e.data.kind === 'ospf.spf-step');
+    expect(spfSteps.length).toBeGreaterThan(0);
+    const conv = await tlOf('rt.ospf', 'ospf.converge');
+    const removed = conv.tl.events.filter((e) => e.kind === 'table.remove' && e.data.reason?.zh?.includes('SPF'));
+    expect(removed.some((e) => e.node === 'R2' && e.table?.rowId === 'route:R2:10.0.3.0/24')).toBe(true);
+    expect(conv.tl.events.some((e) => e.kind === 'net.link' && e.data.up === false)).toBe(true);
+  });
+
+  it('OSPFv3: IPv6 Next Header 89, version 3, 16-byte header, neighbor reaches Full and LSA types installed', async () => {
+    const { tl } = await tlOf('rt.ospfv3', 'ospf.v3-neighbor');
+    const hello = tl.events.find((e) => e.data?.packet && findField(e.data.packet, 'ospfv3.type')?.field.value === 1)!.data.packet;
+    expect(findField(hello, 'ipv6.nextHeader')!.field.value).toBe(89);
+    expect(findField(hello, 'ospfv3.version')!.field.value).toBe(3);
+    expect(findField(hello, 'ospfv3.hello.helloInterval')!.field.value).toBe(10);
+    expect(findField(hello, 'ospfv3.hello.deadInterval')!.field.value).toBe(40);
+    expect(findLayer(hello, 'ospfv3')!.bitOffset).toBe((14 + 40) * 8);
+    const states = tl.events.filter((e) => e.kind === 'proto.state' && e.node === 'R1').map((e) => e.data.to);
+    expect(states).toEqual(expect.arrayContaining(['Init', '2-Way', 'ExStart', 'Exchange', 'Loading', 'Full']));
+    const lsdb = stateAt(tl, tl.duration).nodes.R1.tables['ospf.lsdb']!.rows;
+    expect(lsdb.some((r) => r.cells.type === '0x2001 Router-LSA')).toBe(true);
+    expect(lsdb.some((r) => r.cells.type === '0x0008 Link-LSA')).toBe(true);
+  });
+
+  it('OSPFv3 DR/BDR election: priority then Router ID, non-preemptive', async () => {
+    const { tl } = await tlOf('rt.ospfv3', 'ospf.v3-dr');
+    const decisions = tl.events.filter((e) => e.kind === 'proto.decision' && e.data.kind === 'ospfv3.dr-election');
+    expect(decisions.length).toBe(2);
+    expect(decisions[0].data.winner).toBe('2.2.2.2');
+    expect(decisions[0].data.bdr).toBe('3.3.3.3');
+    // Raising R1 priority to 200 does not preempt the existing DR
+    expect(decisions[1].data.winner).toBe('2.2.2.2');
+    expect(decisions[1].data.nonPreemptive).toBe(true);
+    const nbrs = stateAt(tl, tl.duration).nodes.R1.tables['ospf.neighbor']!.rows;
+    expect(nbrs.every((r) => r.cells.dr === '2.2.2.2')).toBe(true);
+  });
+
+  it('OSPFv3 flooding and IPv6 SPF: 0x2001/0x0008/0x2009, Link-LSA scope, IPv6 routes', async () => {
+    const { tl } = await tlOf('rt.ospfv3', 'ospf.v3-flood-spf');
+    const final = stateAt(tl, tl.duration);
+    const r2Lsdb = final.nodes.R2.tables['ospf.lsdb']!.rows;
+    expect(r2Lsdb.some((r) => r.id === 'ospf.lsdb:R1:0x2001:1.1.1.1')).toBe(true);
+    expect(r2Lsdb.some((r) => r.id === 'ospf.lsdb:R1:0x2009:2001:db8:1::/64')).toBe(true);
+    expect(r2Lsdb.some((r) => r.id === 'ospf.lsdb:R1:0x0008:eth0')).toBe(true);
+    expect(r2Lsdb.some((r) => r.id === 'ospf.lsdb:R1:0x0008:eth1')).toBe(false);
+    const r3Lsdb = final.nodes.R3.tables['ospf.lsdb']!.rows;
+    expect(r3Lsdb.some((r) => r.id.startsWith('ospf.lsdb:R1:0x0008:'))).toBe(false);
+    expect(r3Lsdb.some((r) => r.id === 'ospf.lsdb:R2:0x0008:eth1')).toBe(true);
+    expect(r3Lsdb.some((r) => r.id === 'ospf.lsdb:R2:0x0008:eth0')).toBe(false);
+    const r2Routes = final.nodes.R2.tables['route']!.rows;
+    const toH1 = r2Routes.find((r) => r.cells.prefix === '2001:db8:1::/64')!;
+    expect(toH1.cells.nextHop).toBe('fe80::1');
+    expect(toH1.cells.metric).toBe('10');
+    expect(toH1.cells.source).toBe('OSPFv3');
+    const r1Routes = final.nodes.R1.tables['route']!.rows;
+    const toH2 = r1Routes.find((r) => r.cells.prefix === '2001:db8:3::/64')!;
+    expect(toH2.cells.nextHop).toBe('fe80::2');
+    expect(toH2.cells.metric).toBe('30');
+    expect(tl.events.filter((e) => e.kind === 'proto.decision' && e.data.kind === 'ospfv3.route-install').length).toBe(3);
+  });
+
+  it('OSPFv3 reconvergence: dead timer, reflood and withdraw unreachable IPv6 routes', async () => {
+    const { tl } = await tlOf('rt.ospfv3', 'ospf.v3-converge');
+    expect(tl.events.some((e) => e.kind === 'net.link' && e.data.up === false)).toBe(true);
+    expect(tl.events.some((e) => e.kind === 'proto.timer' && e.data.timer === 'OSPFv3 Dead')).toBe(true);
+    const removed = tl.events.filter((e) => e.kind === 'table.remove' && e.data.reason?.zh?.includes('SPF'));
+    expect(removed.some((e) => e.node === 'R2' && e.table?.rowId === 'route:R2:2001:db8:3::/64')).toBe(true);
+    expect(removed.some((e) => e.node === 'R1' && e.table?.rowId === 'route:R1:2001:db8:3::/64')).toBe(true);
+    const final = stateAt(tl, tl.duration);
+    expect(final.nodes.R2.tables['route']!.rows.some((r) => r.cells.prefix === '2001:db8:3::/64')).toBe(false);
+    expect(final.nodes.R2.tables['ospf.neighbor']!.rows.find((r) => r.cells.routerId === '3.3.3.3')!.cells.state).toBe('Down');
+  });
+
+  it('BGP session reaches Established with OPEN fields and Hold Time 90', async () => {
+    const { tl } = await tlOf('rt.bgp', 'bgp.session');
+    const states = tl.events.filter((e) => e.kind === 'proto.state' && e.node === 'R1').map((e) => e.data.to);
+    expect(states).toEqual(['Connect', 'OpenSent', 'OpenConfirm', 'Established']);
+    const open = tl.events.find((e) => e.data?.packet && findField(e.data.packet, 'bgp.open.version'))!.data.packet;
+    expect(findField(open, 'bgp.open.version')!.field.value).toBe(4);
+    expect(findField(open, 'bgp.open.holdTime')!.field.value).toBe(90);
+    expect(findField(open, 'bgp.open.myAs')!.field.value).toBe(65001);
+    expect(findField(open, 'bgp.marker')!.field.value).toBe('0xffffffffffffffffffffffffffffffff');
+    const ka = tl.events.find((e) => e.data?.packet && findField(e.data.packet, 'bgp.keepalive' in {} ? 'x' : 'bgp.type')?.field.value === 4)!.data.packet;
+    expect(findField(ka, 'bgp.length')!.field.value).toBe(19);
+    const final = stateAt(tl, 60);
+    expect(final.nodes.R1.tables['bgp.peer']!.rows[0].cells.state).toBe('Established');
+    expect(tl.events.some((e) => e.kind === 'proto.timer' && e.data.timer === 'BGP Keepalive')).toBe(true);
+  });
+
+  it('BGP UPDATE installs Adj-RIB-In and Loc-RIB with AS_PATH prepend for eBGP', async () => {
+    const { tl } = await tlOf('rt.bgp', 'bgp.update-select');
+    const final = stateAt(tl, tl.duration);
+    const adj = final.nodes.R2.tables['bgp.adjRibIn']!.rows.find((r) => r.cells.prefix === '203.0.113.0/24')!;
+    expect(adj.cells.asPath).toBe('65001');
+    expect(adj.cells.peer).toBe('10.0.0.1');
+    const loc = final.nodes.R2.tables['bgp.locRib']!.rows.find((r) => r.cells.prefix === '203.0.113.0/24')!;
+    expect(loc.cells.nextHop).toBe('10.0.0.1');
+  });
+
+  it('BGP best-path follows RFC 4271 order and policy changes the result', async () => {
+    const { tl } = await tlOf('rt.bgp', 'bgp.best-path');
+    const steps = tl.events.filter((e) => e.kind === 'proto.decision' && e.data.kind === 'bgp.best-path-step');
+    const rules = steps.map((e) => e.data.rule);
+    expect(rules.slice(0, 5)).toEqual(['local-pref', 'as-path-length', 'origin', 'med', 'ebgp-over-ibgp']);
+    // local-pref eliminates 10.0.0.3
+    expect(steps[0].data.eliminated.map((x: any) => x.id)).toContain('10.0.0.3');
+    // as-path eliminates 10.0.0.2
+    expect(steps[1].data.eliminated.map((x: any) => x.id)).toContain('10.0.0.2');
+    // ebgp-over-ibgp eliminates 10.0.0.5
+    expect(steps[4].data.eliminated.map((x: any) => x.id)).toContain('10.0.0.5');
+    const results = tl.events.filter((e) => e.kind === 'proto.decision' && e.data.kind === 'bgp.best-path-result');
+    expect(results[0].data.winner).toBe('10.0.0.4');
+    expect(results[1].data.winner).toBe('10.0.0.5');
+    const final = stateAt(tl, tl.duration).nodes.R1.tables['bgp.locRib']!.rows.find((r) => r.cells.prefix === '203.0.113.0/24')!;
+    expect(final.meta?.attrs?.peerIp).toBe('10.0.0.5');
+  });
+
+  it('BGP IBGP split horizon blocks re-advertisement; RR reflects with originator/cluster', async () => {
+    const split = await tlOf('rt.bgp', 'bgp.ibgp-split');
+    expect(split.tl.events.some((e) => e.kind === 'proto.decision' && e.data.kind === 'bgp.advertise-blocked' && e.data.peer === '10.0.2.2')).toBe(true);
+    expect(stateAt(split.tl, split.tl.duration).nodes.R4.tables['bgp.locRib']?.rows.length ?? 0).toBe(0);
+    const rr = await tlOf('rt.bgp', 'bgp.reflect');
+    const advertised = rr.tl.events.find((e) => e.kind === 'proto.decision' && e.data.kind === 'bgp.advertise' && e.data.peer === '10.0.2.2');
+    expect(advertised).toBeTruthy();
+    expect(advertised!.data.reflected).toBe(true);
+    expect(advertised!.data.originatorId).toBe('3.3.3.3');
+    expect(advertised!.data.clusterList).toEqual(['2.2.2.2']);
+    const r4 = stateAt(rr.tl, rr.tl.duration).nodes.R4.tables['bgp.adjRibIn']!.rows;
+    expect(r4.some((r) => r.cells.prefix === '198.51.100.0/24')).toBe(true);
+  });
+
+  it('BGP withdraw removes route and NOTIFICATION returns session to Idle', async () => {
+    const { tl } = await tlOf('rt.bgp', 'bgp.withdraw');
+    expect(tl.events.some((e) => e.kind === 'table.remove' && e.node === 'R2' && e.table?.kind === 'bgp.adjRibIn')).toBe(true);
+    const final = stateAt(tl, tl.duration);
+    expect(final.nodes.R2.tables['bgp.locRib']?.rows.find((r) => r.cells.prefix === '203.0.113.0/24')).toBeUndefined();
+    expect(final.nodes.R2.tables['bgp.peer']!.rows[0].cells.state).toBe('Idle');
+    const notif = tl.events.find((e) => e.data?.packet && findField(e.data.packet, 'bgp.notif.errorCode') && findField(e.data.packet, 'bgp.notif.errorCode')!.field.value === 6);
+    expect(notif).toBeTruthy();
+  });
+});
+
+describe('RIP / RIPv2 / IS-IS (optional extensions)', () => {
+  it('RIPv1: UDP 520, 4-byte header, 20-byte entry, metric +1, timers 30/180/120 and metric=16 withdraw', async () => {
+    const { tl } = await tlOf('rt.rip', 'rip.v1-basic');
+    const pkt = tl.events.find((e) => e.data?.packet && findField(e.data.packet, 'rip.version'))!.data.packet;
+    expect(findField(pkt, 'udp.dstPort')!.field.value).toBe(520);
+    expect(findField(pkt, 'rip.version')!.field.value).toBe(1);
+    expect(findField(pkt, 'rip.command')!.field.value).toBe(2);
+    expect(findField(pkt, 'ripv1.entry.afi')!.field.value).toBe(2);
+    expect(findField(pkt, 'ripv1.entry.metric')!.field.value).toBe(1);
+    expect(findLayer(pkt, 'rip')!.bitOffset).toBe((14 + 20 + 8) * 8);
+    const timers = tl.events.filter((e) => e.kind === 'proto.timer' && e.data.timer?.startsWith('RIP ')).map((e) => [e.data.timer, e.data.durationMs]);
+    expect(timers).toContainEqual(['RIP Update', 30000]);
+    expect(timers).toContainEqual(['RIP Timeout', 180000]);
+    expect(timers).toContainEqual(['RIP Garbage Collection', 120000]);
+    const mid = stateAt(tl, 300);
+    expect(mid.nodes.R2.tables.route!.rows.find((r) => r.cells.prefix === '192.168.1.0/24')!.cells.metric).toBe('2');
+    expect(mid.nodes.R3.tables.route!.rows.find((r) => r.cells.prefix === '192.168.1.0/24')!.cells.metric).toBe('3');
+    const final = stateAt(tl, tl.duration);
+    expect(final.nodes.R2.tables.route!.rows.some((r) => r.cells.prefix === '192.168.1.0/24')).toBe(false);
+    expect(final.nodes.R3.tables.route!.rows.some((r) => r.cells.prefix === '192.168.1.0/24')).toBe(false);
+  });
+
+  it('RIPv2: multicast 224.0.0.9, Route Tag/Mask/Next Hop, classless /23, poison reverse', async () => {
+    const { tl } = await tlOf('rt.rip', 'rip.v2-update');
+    const pkt = tl.events.find((e) => e.data?.packet && findField(e.data.packet, 'rip.version')?.field.value === 2)!.data.packet;
+    expect(findField(pkt, 'ipv4.dst')!.field.value).toBe('224.0.0.9');
+    expect(findField(pkt, 'eth.dst')!.field.value).toBe('01:00:5e:00:00:09');
+    expect(findField(pkt, 'rip.entry.subnetMask')!.field.value).toBe('255.255.254.0');
+    expect(findField(pkt, 'rip.entry.routeTag')!.field.value).toBe(100);
+    expect(findField(pkt, 'rip.entry.nextHop')!.field.value).toBe('0.0.0.0');
+    expect(packetFieldsFromEvents(tl, 'rip.entry.metric').map((x) => x.value)).toContain(16);
+    const mid = stateAt(tl, 300);
+    expect(mid.nodes.R2.tables.route!.rows.find((r) => r.cells.prefix === '10.10.0.0/23')!.cells.metric).toBe('2');
+    expect(mid.nodes.R3.tables.route!.rows.find((r) => r.cells.prefix === '10.10.0.0/23')!.cells.metric).toBe('3');
+    expect(tl.events.some((e) => e.kind === 'proto.decision' && e.data.kind === 'rip.poison-reverse')).toBe(true);
+  });
+
+  it('IS-IS: P2P IIH, L1 LSP, LSDB, SPF routes and header constants', async () => {
+    const { tl } = await tlOf('rt.isis', 'isis.l1-convergence');
+    const iih = tl.events.find((e) => e.data?.packet && findField(e.data.packet, 'isis.pduType')?.field.value === 17)!.data.packet;
+    expect(findField(iih, 'isis.discriminator')!.field.value).toBe(0x83);
+    expect(findField(iih, 'isis.version')!.field.value).toBe(1);
+    expect(findField(iih, 'isis.lengthIndicator')!.field.value).toBe(20);
+    expect(findField(iih, 'isis.p2p.circuitType')!.field.value).toBe(3);
+    const lsp = tl.events.find((e) => e.data?.packet && findField(e.data.packet, 'isis.pduType')?.field.value === 18)!.data.packet;
+    expect(findField(lsp, 'isis.lengthIndicator')!.field.value).toBe(27);
+    expect(findField(lsp, 'isis.lsp.remainingLifetime')!.field.value).toBe(1200);
+    expect(Number(findField(lsp, 'isis.lsp.checksum')!.field.value)).toBeGreaterThan(0);
+    const mid = stateAt(tl, 160);
+    expect(mid.nodes.R1.tables['isis.neighbor']!.rows.some((r) => r.cells.systemId === '000000000022' && r.cells.state === 'Up')).toBe(true);
+    const final = stateAt(tl, tl.duration);
+    expect(final.nodes.R2.tables['isis.lsdb']!.rows.some((r) => r.cells.lspId === '00:00:00:00:00:11:00:00')).toBe(true);
+    expect(final.nodes.R1.tables.route!.rows.find((r) => r.cells.prefix === '172.16.3.0/24')!.cells.metric).toBe('20');
+    expect(final.nodes.R3.tables.route!.rows.find((r) => r.cells.prefix === '172.16.1.0/24')!.cells.metric).toBe('20');
+    expect(tl.events.some((e) => e.kind === 'proto.decision' && e.data.kind === 'isis.spf')).toBe(true);
+  });
+});
+
+describe('Datacenter protocols', () => {
+  it('VXLAN: nested encapsulation order, 24-bit VNI, UDP 4789, overhead 50, decap/learn', async () => {
+    const { tl } = await tlOf('dc.vxlan', 'vxlan.encap-learning');
+    const vxEvent = tl.events.find((e) => e.data?.packet && findLayer(e.data.packet, 'vxlan'));
+    expect(vxEvent).toBeTruthy();
+    const pkt = vxEvent!.data.packet;
+    expect(pkt.layers.map((l: any) => l.proto)).toEqual(['ethernet', 'ipv4', 'udp', 'vxlan', 'ethernet', 'ipv4', 'icmp']);
+    expect(findField(pkt, 'udp.dstPort')!.field.value).toBe(4789);
+    expect(findField(pkt, 'vxlan.vni')!.field.value).toBe(100);
+    expect(findField(pkt, 'vxlan.flags')!.field.value).toBe(0x08);
+    expect(VXLAN_OVERHEAD).toBe(50);
+    expect(tl.events.some((e) => e.kind === 'proto.decision' && e.data.kind === 'vxlan.encapsulate' && e.data.overheadBytes === 50)).toBe(true);
+    const final = stateAt(tl, tl.duration);
+    expect(final.nodes.VTEP2.tables['vxlan.vtep']!.rows.some((r) => r.cells.mac === '00:aa:00:00:00:01' && r.cells.vtep === '192.168.1.1')).toBe(true);
+    expect(tl.events.some((e) => e.kind === 'net.flood' && e.data.scope === 'VNI 100')).toBe(true);
+    expect(tl.events.some((e) => e.kind === 'net.drop' && e.data.reason === 'vxlan-mtu-exceeded')).toBe(true);
+  });
+
+  it('EVPN: Type 2 advertisement, control-plane learning, known unicast, migration sequence', async () => {
+    const { tl } = await tlOf('dc.evpn', 'evpn.mac-ip-learning');
+    const final = stateAt(tl, tl.duration);
+    const vtep3Rib = final.nodes.VTEP3.tables['evpn.rib']!.rows;
+    expect(vtep3Rib.some((r) => r.cells.type.startsWith('2') && r.cells.prefix === '00:aa:00:00:00:01/10.1.0.1')).toBe(true);
+    // after migration, VTEP3 forwarding points to VTEP2
+    const fwd = final.nodes.VTEP3.tables['vxlan.vtep']!.rows.find((r) => r.cells.mac === '00:aa:00:00:00:01')!;
+    expect(fwd.cells.vtep).toBe('192.168.1.2');
+    expect(tl.events.some((e) => e.kind === 'proto.decision' && e.data.kind === 'evpn.known-unicast' && e.data.known === true)).toBe(true);
+    expect(tl.events.some((e) => e.kind === 'proto.decision' && e.data.kind === 'evpn.mac-learn' && e.data.vtep === '192.168.1.1')).toBe(true);
+    // Type 5 is documented as RFC 9136 not RFC 7432
+    const typeStep = tl.events.find((e) => e.kind === 'proto.decision' && e.data.kind === 'evpn.route-type');
+    expect(typeStep).toBeTruthy();
+  });
+});

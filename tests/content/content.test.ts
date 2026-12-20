@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'bun:test';
+import { loadAllChapters } from '../../src/content/catalog.ts';
+import { runScenario } from '../../src/engine/sim.ts';
+import { validateAll } from '../../scripts/validate-content.ts';
+import { validateGlossary, validateProtocolDefinitions } from '../../src/engine/validate.ts';
+import { glossary } from '../../src/i18n/glossary.ts';
+import type { ChapterId, Scenario } from '../../src/engine/types.ts';
+
+const EXPECTED_CHAPTERS: ChapterId[] = [
+  'l2.ethernet', 'l2.vlan', 'l2.stp', 'l2.lacp',
+  'l3.arp', 'l3.ipv4', 'l3.icmp', 'l3.ipv6', 'l3.dhcp',
+  'l4.udp', 'l4.tcp', 'rt.ospf', 'rt.ospfv3', 'rt.bgp', 'rt.rip', 'rt.isis', 'dc.vxlan', 'dc.evpn',
+];
+
+describe('content validation', () => {
+  it('all chapters exist and each has scenarios', async () => {
+    const chapters = await loadAllChapters();
+    expect(chapters.map((c) => c.id).sort()).toEqual([...EXPECTED_CHAPTERS].sort());
+    for (const { chapter } of chapters) {
+      expect(chapter.scenarios.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('protocol definitions and glossary pass validation', () => {
+    expect(validateProtocolDefinitions().filter((i) => i.level === 'error')).toEqual([]);
+    expect(validateGlossary(glossary).filter((i) => i.level === 'error')).toEqual([]);
+  });
+
+  it('all content passes full validation including param/fault re-simulation', async () => {
+    const issues = await validateAll({ runFaults: true });
+    const errors = issues.filter((i) => i.level === 'error');
+    if (errors.length) console.error(errors.slice(0, 20));
+    expect(errors).toEqual([]);
+  }, 60000);
+
+  it('every scenario timeline is deterministic across two runs', async () => {
+    const chapters = await loadAllChapters();
+    for (const { chapter } of chapters) {
+      for (const sc of chapter.scenarios) {
+        const a = runScenario(sc);
+        const b = runScenario(sc);
+        expect(JSON.stringify(a), sc.id).toBe(JSON.stringify(b));
+      }
+    }
+  }, 30000);
+
+  it('every scenario has bilingual localized strings, rfc citations and no placeholders', async () => {
+    const chapters = await loadAllChapters();
+    const bad = /TODO|待补充|\bxxx\b/i;
+    for (const { chapter } of chapters) {
+      for (const sc of chapter.scenarios) {
+        expect(sc.rfcRefs.length).toBeGreaterThan(0);
+        for (const ref of sc.rfcRefs) expect(ref).toMatch(/^(RFC \d{1,4}( §[A-Za-z0-9.\-]+)?|IEEE 802\.[0-9A-Za-z\-]+.*)$/);
+        for (const step of sc.steps) {
+          expect(step.title.zh.trim().length).toBeGreaterThan(0);
+          expect(step.title.en.trim().length).toBeGreaterThan(0);
+          expect(step.body.zh.trim().length).toBeGreaterThan(0);
+          expect(step.body.en.trim().length).toBeGreaterThan(0);
+          expect(JSON.stringify(step)).not.toMatch(bad);
+        }
+        expect(JSON.stringify(sc)).not.toMatch(bad);
+      }
+    }
+  });
+});
