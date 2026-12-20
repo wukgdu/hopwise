@@ -1,7 +1,7 @@
 import type { Localized, Packet } from '../types.ts';
 import {
   buildPacket, findLayer, findField, layerFields, setField, checksum16,
-  serializeFields, ipToInt, recomputeIPv4Checksum,
+  serializeFields, ipToInt, recomputeIPv4Checksum, recomputeEthernetFcs,
 } from '../packet.ts';
 import type { Sim } from '../sim.ts';
 import { makeEthFrame } from './helpers.ts';
@@ -73,6 +73,34 @@ function dhcpValues(session: DhcpSession, mode: 'discover' | 'offer' | 'request'
   return base;
 }
 
+function ipBytes(ip: string): number[] {
+  const n = ipToInt(ip) >>> 0;
+  return [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
+}
+
+function uint32Bytes(n: number): number[] {
+  const v = n >>> 0;
+  return [(v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff];
+}
+
+function dhcpOptionBytes(session: DhcpSession, mode: 'discover' | 'offer' | 'request' | 'ack'): number[] {
+  const msgType = mode === 'discover' ? 1 : mode === 'offer' ? 2 : mode === 'request' ? 3 : 5;
+  const out: number[] = [];
+  const tlv = (code: number, value: number[]) => out.push(code, value.length, ...value);
+  tlv(53, [msgType]);
+  if (mode === 'offer' || mode === 'ack') {
+    tlv(54, ipBytes(session.serverIp));
+    tlv(51, uint32Bytes(session.leaseSeconds));
+    tlv(1, ipBytes(session.mask));
+    tlv(3, ipBytes(session.gateway));
+    tlv(6, ipBytes(session.dns));
+  }
+  if (mode === 'request' || mode === 'discover') tlv(50, ipBytes(session.offeredIp));
+  if (mode === 'request') tlv(54, ipBytes(session.serverIp));
+  out.push(255); // End option
+  return out;
+}
+
 function buildDhcpFrame(sim: Sim, opts: {
   mode: 'discover' | 'offer' | 'request' | 'ack';
   srcIp: string; dstIp: string;
@@ -81,6 +109,8 @@ function buildDhcpFrame(sim: Sim, opts: {
 }): Packet {
   const session = getSession(sim)!;
   const dhcpVals = dhcpValues(session, opts.mode, opts.giaddr ?? '0.0.0.0', opts.hops ?? 0, opts.ciaddr ?? '0.0.0.0');
+  const optionBytes = dhcpOptionBytes(session, opts.mode);
+  const dhcpLen = 240 + optionBytes.length;
   const isBootpReq = opts.mode === 'discover' || opts.mode === 'request';
   const srcPort = isBootpReq ? 68 : 67;
   const dstPort = isBootpReq ? 67 : 68;
@@ -93,7 +123,7 @@ function buildDhcpFrame(sim: Sim, opts: {
         defKey: 'ipv4',
         values: {
           'ipv4.version': 4, 'ipv4.ihl': 5, 'ipv4.dscp': 0, 'ipv4.ecn': 0,
-          'ipv4.totalLen': 20 + 8 + packetDefDhcpLen(),
+          'ipv4.totalLen': 20 + 8 + dhcpLen,
           'ipv4.id': sim.packetId('x').length & 0xffff,
           'ipv4.flags': 0, 'ipv4.fragOffset': 0,
           'ipv4.ttl': 64, 'ipv4.proto': 17,
@@ -105,22 +135,22 @@ function buildDhcpFrame(sim: Sim, opts: {
         defKey: 'udp',
         values: {
           'udp.srcPort': srcPort, 'udp.dstPort': dstPort,
-          'udp.length': 8 + packetDefDhcpLen(),
+          'udp.length': 8 + dhcpLen,
           'udp.checksum': 0,
         },
       },
-      { defKey: 'dhcp', values: dhcpVals },
+      { defKey: 'dhcp', values: dhcpVals, payloadBytes: optionBytes },
     ],
   });
   const ip = findLayer(packet, 'ipv4', 0)!;
   recomputeIPv4Checksum(ip);
-  // UDP checksum over pseudo-header + UDP + DHCP fixed bytes
+  // UDP checksum over pseudo-header + UDP + DHCP fixed bytes + options
   const udp = findLayer(packet, 'udp', 0)!;
   const dhcpLayer = findLayer(packet, 'dhcp', 0)!;
   const udpFields = layerFields(udp);
   udpFields['udp.checksum'] = 0;
   const udpBytes = serializeFields('udp', udpFields);
-  const dhcpBytes = serializeFields('dhcp', layerFields(dhcpLayer));
+  const dhcpBytes = [...serializeFields('dhcp', layerFields(dhcpLayer)), ...optionBytes];
   const src = ipToInt(opts.srcIp), dst = ipToInt(opts.dstIp);
   const pseudo = [
     (src >>> 24) & 255, (src >>> 16) & 255, (src >>> 8) & 255, src & 255,
@@ -131,11 +161,8 @@ function buildDhcpFrame(sim: Sim, opts: {
   let csum = checksum16([...pseudo, ...udpBytes, ...dhcpBytes]);
   if (csum === 0) csum = 0xffff;
   setField(udp, 'udp.checksum', csum);
+  recomputeEthernetFcs(packet);
   return packet;
-}
-
-function packetDefDhcpLen(): number {
-  return 240 + 4; // fixed DHCP header 240 + minimal option area estimate (4 bytes: msg type TLV + end)
 }
 
 function sendDhcpPacket(sim: Sim, nodeId: string, ifaceId: string, packet: Packet): void {

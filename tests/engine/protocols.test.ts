@@ -257,6 +257,20 @@ describe('ARP / IPv4 / ICMP / IPv6 / DHCP / UDP', () => {
     const mid = stateAt(dora.tl, 600);
     expect(mid.nodes['PC-A'].ifaces[0].ip).toBe('10.0.0.50');
     expect(mid.nodes['PC-A'].ifaces[0].mask).toBe('255.255.255.0');
+    const offerEv = dora.tl.events.find((e) => e.data?.packet && findField(e.data.packet, 'dhcp.msgType')?.field.value === 2 && findLayer(e.data.packet, 'dhcp'));
+    expect(offerEv).toBeTruthy();
+    const offerPkt = offerEv!.data.packet;
+    const ipL = findLayer(offerPkt, 'ipv4', 0)!;
+    const udpL = findLayer(offerPkt, 'udp', 0)!;
+    const dhcpL = findLayer(offerPkt, 'dhcp', 0)!;
+    expect(Number(layerFields(udpL)['udp.length'])).toBe(packetContentBytes(udpL).length);
+    expect(Number(layerFields(ipL)['ipv4.totalLen'])).toBe(packetContentBytes(ipL).length);
+    expect(layerFields(udpL)['udp.length']).toBe(8 + 240 + dhcpL.payloadBytes!.length);
+    const opts = dhcpL.payloadBytes!;
+    expect(opts.slice(0, 3)).toEqual([53, 1, 2]);
+    expect(opts[opts.length - 1]).toBe(255);
+    // Offer carries options 53, 54, 51, 1, 3, 6
+    expect(opts).toEqual(expect.arrayContaining([54, 4, 51, 4, 1, 4, 3, 4, 6, 4]));
     const relay = await tlOf('l3.dhcp', 'dhcp.relay');
     const giaddrs = packetFieldsFromEvents(relay.tl, 'dhcp.giaddr').map((x) => x.value);
     expect(giaddrs).toContain('10.0.0.1');
