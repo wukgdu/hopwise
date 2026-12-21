@@ -82,6 +82,8 @@ export interface StateMachineInstance {
   history: Array<{ t: SimTime; from: string; to: string; reason: Localized; eventId: EventId }>;
 }
 
+export type LossMode = 'first' | 'every-n' | 'random';
+
 export interface Link {
   id: LinkId;
   a: { node: NodeId; iface: IfaceId };
@@ -90,6 +92,10 @@ export interface Link {
   up: boolean;
   delayMs: number;
   loss: number;
+  /** Deterministic teaching default: 'first' drops the first packet; 'every-n' drops every Nth; 'random' uses the seeded PRNG. */
+  lossMode: LossMode;
+  /** Interval for lossMode='every-n' (default 3). */
+  lossEvery?: number;
   mtu: number;
   cost?: number;
 }
@@ -263,6 +269,8 @@ export interface LinkSpec {
   layer?: 'L2' | 'L3';
   delayMs?: number;
   loss?: number;
+  lossMode?: LossMode;
+  lossEvery?: number;
   mtu?: number;
   cost?: number;
 }
@@ -287,6 +295,10 @@ export interface FaultSpec {
   description: Localized;
   /** optional values for mtu/loss/cost/param faults */
   value?: number | string | boolean;
+  /** For kind='loss': deterministic 'first' default, or 'every-n' / explicit 'random'. */
+  lossMode?: LossMode;
+  /** Interval for lossMode='every-n' (default 3). */
+  lossEvery?: number;
 }
 
 export interface ScriptAction {

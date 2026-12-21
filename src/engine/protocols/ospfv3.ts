@@ -487,7 +487,7 @@ export const ospfv3Actions = {
     const links = Object.values(sim.state.links).filter((l) => l.up && sim.state.nodes[l.a.node]?.kind === 'router' && sim.state.nodes[l.b.node]?.kind === 'router');
     if (links.length === 0 && routers.length >= 2) {
       // fall back to first pair without a physical link only for event demonstration
-      links.push({ id: 'virtual', a: { node: routers[0], iface: 'eth0' }, b: { node: routers[1], iface: 'eth0' }, layer: 'L3', up: true, delayMs: 20, loss: 0, mtu: 1500 });
+      links.push({ id: 'virtual', a: { node: routers[0], iface: 'eth0' }, b: { node: routers[1], iface: 'eth0' }, layer: 'L3', up: true, delayMs: 20, loss: 0, lossMode: 'first', mtu: 1500 });
     }
     const seen = new Set<string>();
     let idx = 0;

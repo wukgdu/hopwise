@@ -5,9 +5,6 @@ import { eventsForStep, stateAt, type TimelineWithInitial } from './timeline.ts'
 import { isStepVisible } from './stepCondition.ts';
 import { glossaryMap } from '../i18n/glossary.ts';
 
-/** Deterministic seed whose first PRNG draw is below all scenario loss probabilities (>= 0.2). */
-export const GUARANTEED_LOSS_SEED = 35;
-
 export interface ValidationIssue {
   level: 'error' | 'warning';
   where: string;
@@ -385,12 +382,6 @@ export function validateScenario(scenario: Scenario, opts: { runFaults?: boolean
     };
     const checkVariant = (variantWhere: string, simOpts: Parameters<typeof runScenario>[1]) => {
       runVariant(variantWhere, simOpts);
-      const hasActiveLoss = scenario.faults.some((f) => f.kind === 'loss' && simOpts?.faultOverrides?.[f.id]);
-      if (hasActiveLoss) {
-        // Seed whose first mulberry32 draw is below every loss probability used by
-        // scenarios (>=0.2), so the first packet on a lossy link is guaranteed to drop.
-        runVariant(`${variantWhere}@lossSeed=${GUARANTEED_LOSS_SEED}`, { ...simOpts, seed: GUARANTEED_LOSS_SEED });
-      }
     };
 
     const paramVariants: Array<{ label: string; params: Record<string, number | string | boolean> }> = [];

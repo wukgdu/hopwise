@@ -70,6 +70,7 @@ export class Sim {
   private packetSeq = 0;
   private queue: ScheduledItem[] = [];
   private hooks: Array<(sim: Sim, linkId: string) => void> = [];
+  private lossSeen = new Map<string, number>();
   params: Record<string, number | string | boolean> = {};
   private faultOverrides: Record<string, boolean>;
   private setupPhase = true;
@@ -127,6 +128,8 @@ export class Sim {
         up: true,
         delayMs: ls.delayMs ?? 10,
         loss: ls.loss ?? 0,
+        lossMode: ls.lossMode ?? 'first',
+        lossEvery: ls.lossEvery,
         mtu: ls.mtu ?? 1500,
         cost: ls.cost,
       };
@@ -144,7 +147,13 @@ export class Sim {
           break;
         }
         case 'mtu': if (links[f.target]) links[f.target].mtu = Number(f.value ?? 500); break;
-        case 'loss': if (links[f.target]) links[f.target].loss = Number(f.value ?? 0.2); break;
+        case 'loss':
+          if (links[f.target]) {
+            links[f.target].loss = Number(f.value ?? 0.2);
+            if (f.lossMode !== undefined) links[f.target].lossMode = f.lossMode;
+            if (f.lossEvery !== undefined) links[f.target].lossEvery = f.lossEvery;
+          }
+          break;
         case 'cost': {
           if (links[f.target]) links[f.target].cost = Number(f.value ?? 100);
           else {
@@ -414,6 +423,18 @@ export class Sim {
 
   // ---- packet transmission ----
 
+  private shouldDropForLoss(link: Link): boolean {
+    const mode = link.lossMode ?? 'first';
+    if (mode === 'random') return this.rng.chance(link.loss);
+    const seen = (this.lossSeen.get(link.id) ?? 0) + 1;
+    this.lossSeen.set(link.id, seen);
+    if (mode === 'every-n') {
+      const n = Math.max(1, Math.floor(link.lossEvery ?? 3));
+      return seen % n === 0;
+    }
+    return seen === 1;
+  }
+
   transmit(opts: TransmitOptions): boolean {
     const { packet, fromNode } = opts;
     let resolved = opts.linkId
@@ -444,7 +465,7 @@ export class Sim {
       node: fromNode, iface: outIf?.id, link: link.id, packet: packet.id,
       data: { packet, fromNode, toNode, linkId: link.id, iface: outIf?.id, arriveT, origin: opts.origin, target: opts.target },
     });
-    if (link.loss > 0 && this.rng.chance(link.loss)) {
+    if (link.loss > 0 && this.shouldDropForLoss(link)) {
       this.schedule(this.now + Math.max(1, delay / 2), () => {
         this.emit('net.drop', {
           node: fromNode, link: link.id, packet: packet.id,
