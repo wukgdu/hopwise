@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { loadScenario } from '../../src/content/catalog.ts';
+import { loadAllChapters, loadScenario } from '../../src/content/catalog.ts';
 import { runScenario } from '../../src/engine/sim.ts';
 import { eventLinkId, eventPacketId, eventSummary } from '../../src/app/eventSummary.ts';
 import { setScenario, setTimeline, setTime, nextEvent, currentEventId, selectedPacket, highlight } from '../../src/app/store.ts';
@@ -20,6 +20,25 @@ describe('event summary and event-following selection', () => {
     expect(eventPacketId(ev9)).toBe('p-1-p3');
     expect(eventLinkId(ev8)).toBe('L-B');
     expect(eventLinkId(ev9)).toBe('L-C');
+    expect(eventSummary(ev8, sc)).toContain('网络发送');
+    expect(eventSummary(ev9, sc)).not.toContain('net.tx');
+  });
+
+  it('describes every event kind in Chinese without raw event-kind tokens', async () => {
+    const chapters = await loadAllChapters();
+    const seen = new Set<string>();
+    for (const { chapter } of chapters) {
+      for (const sc of chapter.scenarios) {
+        const tl = runScenario(sc);
+        for (const ev of tl.events) {
+          if (seen.has(ev.kind)) continue;
+          seen.add(ev.kind);
+          const summary = eventSummary(ev, sc);
+          expect(summary, ev.kind).not.toMatch(/\b(?:app|net|table|proto|explain)\.[a-z]/);
+        }
+      }
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(12);
   });
 
   it('keeps the packet inspector selection in sync when stepping same-timestamp events', async () => {
