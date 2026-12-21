@@ -124,6 +124,20 @@ describe('content validation', () => {
     }
   });
 
+  it('active loss faults require a visible fault-specific explanation step', async () => {
+    const sc = structuredClone((await loadScenario('l4.udp', 'udp.ports-checksum'))!);
+    sc.id = 'loss-coverage-test';
+    sc.steps = sc.steps.filter((step) => step.id !== 'udp.loss');
+    let issues = validateScenario(sc, { runFaults: true });
+    expect(issues.some((i) => i.level === 'error' && i.where.includes('fault.fault.link.loss') && i.message.includes('Active loss fault has no visible explanation step'))).toBe(true);
+
+    const hidden = structuredClone((await loadScenario('l4.udp', 'udp.ports-checksum'))!);
+    hidden.id = 'loss-coverage-hidden-test';
+    hidden.steps.find((step) => step.id === 'udp.loss')!.when = { fault: 'fault.link.loss', active: false };
+    issues = validateScenario(hidden, { runFaults: true });
+    expect(issues.some((i) => i.level === 'error' && i.message.includes('Active loss fault has no visible explanation step'))).toBe(true);
+  });
+
   it('field markup references must exist in the scenario timeline', async () => {
     const sc = structuredClone((await loadScenario('l4.tcp', 'tcp.retransmit'))!);
     sc.id = 'dead-field-ref-test';

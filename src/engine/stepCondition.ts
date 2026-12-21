@@ -32,5 +32,10 @@ export function isStepVisible(step: ExplainStep, scenario: Scenario, overrides: 
     const active = !!overrides.faults?.[w.fault];
     if (active !== (w.active ?? true)) return false;
   }
+  if (w.alsoFaults) {
+    for (const [id, expected] of Object.entries(w.alsoFaults)) {
+      if (!!overrides.faults?.[id] !== expected) return false;
+    }
+  }
   return true;
 }

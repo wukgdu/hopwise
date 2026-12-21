@@ -68,6 +68,29 @@ export const chapter: ChapterModule = {
           notes: { zh: '出处：RFC 1058 §3.1（address family identifier、IP address、metric 1–15/16）。', en: 'Source: RFC 1058 §3.1 (address family identifier, IP address, metric 1–15/16).' },
         },
         {
+          id: 'rip.loss', title: L('链路丢包：首个 RIP Response 被丢弃', 'Link loss: first RIP Response dropped'),
+          bind: { eventKind: 'net.drop', occurrence: 1 },
+          when: { fault: 'fault.l12.loss', active: true, alsoFaults: { 'fault.l12.down': false } },
+          body: {
+            zh: '默认确定性首包丢包（lossMode=first）：R1 的首个 RIPv1 Response（p-1，UDP 520→520、cmd=2、目的 255.255.255.255）是 L12 上第一个报文，在链路上被丢弃（net.drop 原因 loss）。R2 没收到这次更新，路由表不更新，因此 R2 从 R1 的学习被延后一个更新周期；R1 在下一更新时刻重发（p-3）后，R2 收到本次内容。R2 发往 R3 的更新在 t=220 已被 R3 收到并安装（见下一步）。',
+            en: 'With the deterministic first-packet default (lossMode=first), the first RIPv1 Response from R1 (p-1, UDP 520→520, cmd=2, destination 255.255.255.255) is the first packet on L12 and is dropped (net.drop reason loss). R2 receives no update and does not update its routing table, so R2 learning from R1 is delayed by one update interval; when R1 retransmits at the next update time (p-3), R2 receives it. R2\'s update toward R3 was already received and installed at t=220 (see the next step).',
+          },
+          focus: [{ type: 'link', id: 'L12' }, { type: 'node', id: 'R1' }],
+          drawer: 'inspector',
+          notes: { zh: '出处：RFC 1058 §3.3（Timers：30 秒周期更新、180 秒超时、120 秒垃圾回收）、§3.4.2（Response 处理）。', en: 'Sources: RFC 1058 §3.3 (Timers: 30 s periodic updates, 180 s timeout, 120 s garbage collection), §3.4.2 (Response processing).' },
+        },
+        {
+          id: 'rip.loss-down', title: L('链路断开时丢包故障被遮蔽', 'Link-down masks the loss fault'),
+          bind: { eventKind: 'net.rx', occurrence: 1 },
+          when: { fault: 'fault.l12.loss', active: true, alsoFaults: { 'fault.l12.down': true } },
+          body: {
+            zh: '同时开启 R1–R2 链路断开和 L12 丢包时，L12 已处于 down：R1 的 RIP 更新根本不会发出，因此不会产生 L12 上的 net.drop(loss) 事件，丢包故障被链路断开遮蔽；此变体中仍能看到的网络接收是 R2→R3 的更新（本步骤定位到该 net.rx 事件），而非 L12 报文。只开启丢包而不断开链路时，可看到首个 RIPv1 Response 被丢弃的步骤。',
+            en: 'When both the R1–R2 link-down fault and L12 loss fault are active, L12 is already down: R1 never sends its RIP update, so no net.drop(loss) event occurs on L12 and link-down masks the loss fault; the network reception still visible in this variant is R2→R3\'s update (which this step anchors to), not L12 traffic. Enable loss without link-down to see the first RIPv1 Response dropped.',
+          },
+          focus: [{ type: 'link', id: 'L12' }, { type: 'node', id: 'R1' }],
+          drawer: 'inspector',
+        },
+        {
           id: 'rip.metric', title: L('距离向量：metric 加 1', 'Distance vector: metric increments by 1'),
           bind: { eventKind: 'proto.decision', occurrence: 1 },
           body: {

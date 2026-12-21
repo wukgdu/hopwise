@@ -97,6 +97,17 @@ export const chapter: ChapterModule = {
           notes: { zh: '出处：RFC 792（Time Exceeded）；路由器 TTL 到期处理见 RFC 1812 §5.3.1。', en: 'Sources: RFC 792 (Time Exceeded); router TTL expiry handling in RFC 1812 §5.3.1.' },
         },
         {
+          id: 'echo.ttl-loss-inactive', title: L('TTL=1 与 L2 丢包同时启用：在 R1 已超时', 'TTL=1 with L2 loss enabled: expires at R1'),
+          bind: { eventKind: 'net.drop', occurrence: 1 },
+          when: { param: 'ipv4.ttl', equals: 1, fault: 'fault.drop', active: true },
+          body: {
+            zh: '即使同时开启 L2 丢包故障，初始 [[field:ipv4.ttl]]=1 的报文在 R1 转发前就已把 TTL 减为 0 并被丢弃，根本不会进入 R1–R2 链路；因此 L2 丢包故障在本组合中没有生效，这里的 net.drop 事件是 R1 的 TTL 超时丢弃（reason=ttl-expired），不是链路丢包。',
+            en: 'Even with the L2 loss fault enabled, a packet with initial [[field:ipv4.ttl|TTL]]=1 is dropped at R1 after TTL is decremented to 0 before forwarding and never reaches the R1–R2 link; the L2 loss fault has no effect in this combination, and the net.drop event here is R1\'s TTL expiry drop (reason=ttl-expired), not link loss.',
+          },
+          focus: [{ type: 'node', id: 'R1' }, { type: 'field', id: 'ipv4.ttl' }, { type: 'field', id: 'icmp.type' }],
+          drawer: 'inspector',
+        },
+        {
           id: 'echo.loss', title: L('链路丢包：首个下一跳 ARP 请求被丢弃', 'Link loss: first next-hop ARP request dropped'),
           bind: { eventKind: 'net.drop', occurrence: 1 },
           when: { param: 'ipv4.ttl', notEquals: 1, fault: 'fault.drop', active: true },

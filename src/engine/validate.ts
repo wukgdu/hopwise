@@ -272,6 +272,16 @@ export function validateScenario(scenario: Scenario, opts: { runFaults?: boolean
           issues.push({ level: 'error', where: `${where}.step.${step.id}.when`, message: 'Fault condition active must be boolean' });
         }
       }
+      if (cond.alsoFaults) {
+        for (const [id, expected] of Object.entries(cond.alsoFaults)) {
+          if (!scenario.faults.some((f) => f.id === id)) {
+            issues.push({ level: 'error', where: `${where}.step.${step.id}.when`, message: `Step condition references unknown fault: ${id}` });
+          }
+          if (typeof expected !== 'boolean') {
+            issues.push({ level: 'error', where: `${where}.step.${step.id}.when`, message: 'Fault condition active must be boolean' });
+          }
+        }
+      }
     }
     if (!isStepVisible(step, scenario)) continue;
     if (!step.bind || (!step.bind.eventId && !step.bind.eventKind && step.bind.at === undefined)) {
@@ -356,10 +366,10 @@ export function validateScenario(scenario: Scenario, opts: { runFaults?: boolean
         const variantOrder = new Map(tl2.events.map((e, i) => [e.id, i]));
         let prevVisibleIdx = -1;
         let prevVisibleId = '';
-        let visibleCount = 0;
+        const visibleSteps: typeof scenario.steps = [];
         for (const step of scenario.steps) {
           if (!isStepVisible(step, scenario, variantCtx)) continue;
-          visibleCount++;
+          visibleSteps.push(step);
           const ev = eventsForStep(tl2, step.bind, { strict: true });
           if (!ev) {
             issues.push({ level: 'error', where: `${variantWhere}.step.${step.id}`, message: `bind does not resolve under variant: ${JSON.stringify(step.bind)}` });
@@ -376,8 +386,20 @@ export function validateScenario(scenario: Scenario, opts: { runFaults?: boolean
           prevVisibleIdx = idx;
           prevVisibleId = step.id;
         }
-        if (visibleCount === 0) {
+        if (visibleSteps.length === 0) {
           issues.push({ level: 'error', where: variantWhere, message: 'No visible explanation steps under variant' });
+        }
+        // Active loss faults must have a visible, fault-specific explanation step.
+        for (const f of scenario.faults) {
+          if (f.kind !== 'loss' || !variantCtx.faults[f.id]) continue;
+          const covered = visibleSteps.some((step) => step.when?.fault === f.id && step.when.active !== false);
+          if (!covered) {
+            issues.push({
+              level: 'error',
+              where: `${variantWhere}.fault.${f.id}`,
+              message: `Active loss fault has no visible explanation step (expect a step with when.fault='${f.id}' and active: true)`,
+            });
+          }
         }
       } catch (e: any) {
         issues.push({ level: 'error', where: variantWhere, message: `Simulation threw: ${e?.message ?? e}` });

@@ -54,6 +54,18 @@ export const chapter: ChapterModule = {
           drawer: 'inspector',
         },
         {
+          id: 'udp.loss', title: L('链路丢包：首个 ARP 请求被丢弃', 'Link loss: first ARP request dropped'),
+          bind: { eventKind: 'net.drop', occurrence: 1 },
+          when: { fault: 'fault.link.loss', active: true },
+          body: {
+            zh: '默认确定性首包丢包（lossMode=first）：PC-A 发出的首个 ARP 请求（arp-req-1，oper=1、tpa=10.0.0.2）是 L-AB 上第一个报文，在链路上被丢弃（net.drop 原因 loss）。PC-B 没收到请求，不学习发送方也不回 ARP 应答，PC-A 的 ARP 缓存也不会写入 10.0.0.2。PC-A 随后重发 ARP 请求（arp-req-2），PC-B 收到并回 ARP 应答；之后 PC-A 发出两个 UDP 数据报（50000→53、50001→161）并送达 PC-B。这里丢的是 ARP 请求，不是 UDP 数据报；UDP 自身不重传。',
+            en: 'With the deterministic first-packet default (lossMode=first), the first ARP request from PC-A (arp-req-1, oper=1, tpa=10.0.0.2) is the first packet on L-AB and is dropped (net.drop reason loss). PC-B receives no request, learns nothing and sends no ARP reply, and PC-A does not install 10.0.0.2 in its ARP cache. PC-A later retransmits an ARP request (arp-req-2); PC-B receives it and replies, after which PC-A sends two UDP datagrams (50000→53, 50001→161) that reach PC-B. The dropped packet is the ARP request, not a UDP datagram; UDP itself does not retransmit.',
+          },
+          focus: [{ type: 'link', id: 'L-AB' }, { type: 'node', id: 'PC-A' }],
+          drawer: 'inspector',
+          notes: { zh: '出处：RFC 826（ARP 报文格式；未规定重传定时器）、RFC 768（UDP 不提供重传）。', en: 'Sources: RFC 826 (ARP packet format; no retransmission timer specified), RFC 768 (UDP provides no retransmission).' },
+        },
+        {
           id: 'udp.demux', title: L('按目的端口分用', 'Demultiplex by destination port'),
           bind: { eventKind: 'app.recv', occurrence: 1 },
           body: {
@@ -74,7 +86,7 @@ export const chapter: ChapterModule = {
           drawer: 'inspector',
         },
       ],
-      rfcRefs: ['RFC 768', 'RFC 791 §3.1'],
+      rfcRefs: ['RFC 768', 'RFC 791 §3.1', 'RFC 826'],
     }),
   ],
 };

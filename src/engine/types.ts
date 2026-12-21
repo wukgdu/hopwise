@@ -315,6 +315,8 @@ export interface StepCondition {
   /** Optional fault override condition (active defaults to true). */
   fault?: string;
   active?: boolean;
+  /** Additional fault conditions (all must match); used when a fault is masked by another fault. */
+  alsoFaults?: Record<string, boolean>;
 }
 
 export interface ExplainStep {
