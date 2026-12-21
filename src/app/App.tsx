@@ -14,6 +14,7 @@ import {
   faultsOpen, setFaultsOpen, currentEvent, setSelectedNode, simState,
 } from './store.ts';
 import { lang, pick, t } from '../i18n/lang.ts';
+import { shouldIgnoreShortcutForFocus } from './shortcuts.ts';
 import { chapterGroup, protoMeta } from '../i18n/labels.ts';
 
 export default function App() {
@@ -30,6 +31,10 @@ export default function App() {
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button' || tag === 'a' || tag === 'summary') return true;
       return !!el.closest('button, a, input, textarea, select, summary, [role="button"], [contenteditable="true"]');
     };
+    const isNavControl = (el: EventTarget | null) => {
+      if (!(el instanceof HTMLElement)) return false;
+      return !!el.closest('[data-nav-shortcut="true"]');
+    };
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -39,7 +44,7 @@ export default function App() {
         else if (faultsOpen()) setFaultsOpen(false);
         return;
       }
-      if (isInteractive(e.target)) return;
+      if (shouldIgnoreShortcutForFocus(e, isInteractive(e.target), isNavControl(e.target))) return;
       const tl = timeline();
       if (e.key === ' ') {
         e.preventDefault();

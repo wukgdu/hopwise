@@ -363,8 +363,8 @@ export default function ExplainPanel() {
           </details>
         </Show>
         <div class="explain-nav">
-          <button class="btn" disabled={stepIndex() <= 0} onClick={() => prevStep()}>← {t('prevStep')}</button>
-          <button class="btn primary" disabled={stepIndex() >= visibleSteps().length - 1} onClick={() => nextStep()}>{t('nextStep')} →</button>
+          <button class="btn" data-nav-shortcut="true" disabled={stepIndex() <= 0} onClick={() => prevStep()}>← {t('prevStep')}</button>
+          <button class="btn primary" data-nav-shortcut="true" disabled={stepIndex() >= visibleSteps().length - 1} onClick={() => nextStep()}>{t('nextStep')} →</button>
         </div>
       </Show>
       <Show when={!sc()}>

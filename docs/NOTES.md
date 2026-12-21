@@ -43,6 +43,7 @@
 - **滑块对齐**：Kobalte Slider thumb `top: 50%; margin-top: -7px` 与 4px 轨道垂直居中（保留 Kobalte 内联 `translateX(-50%)`）。
 - **舞台拖动/缩放**：SVG 外层 `<g transform="translate(pan) scale(zoom)">`；指针拖动平移（移动 >3px 才算拖动，避免误触发点击选择），滚轮以指针位置为中心缩放（0.35×–4×），工具栏提供缩小/百分比/放大/适应重置；切换场景自动重置。
 - **点击节点总是切到表视图**：`Stage.tsx` 点击任意节点都会展开抽屉并切到 Tables 标签（即使该节点没有表或表为空）；优先选当前事件的表类型（仅当事件属于该节点且该表存在），否则选节点第一张表，节点无表时清空表选择。`TablesPanel` 对没有任何表的节点显示 `noTable` 空状态，事件表类型只在事件节点等于当前节点时作为回退，避免沿用上一个节点的表类型。
+- **焦点在导航按钮时保留方向键快捷键**：按钮增加 `data-nav-shortcut="true"`（时间轴上一事件/播放/下一事件、讲解栏上一步/下一步）；`App.tsx` 通过 `shortcuts.ts` 的 `shouldIgnoreShortcutForFocus` 放行这些控件上的 `←/→` 与 `Shift+←/→`，分别切换事件/步骤而不是被按钮焦点吞掉，`Space` 仍由原生按钮行为处理；补充 `tests/app/shortcuts.test.ts`。
 - **状态机图放缩/平移**：FsmPanel 同样支持指针拖动平移、滚轮以指针为中心缩放（0.35×–4×）以及右上工具条缩小/百分比/放大/适应重置；切换状态机实例自动复位；画布上滚轮阻止外层抽屉滚动。
 - **拖动只在空白处生效**：舞台与状态机画布的平移只在空白区域按下指针时启动；节点、链路、报文、状态与迁移线标记 `data-stage-hit` / `data-fsm-hit`，在元素上按下不会启动平移或抢占指针，保证元素始终可点击（不会出现从元素拖动导致点击失效）。
 - **缩放工具条对齐**：工具条用 `align-items: center`，中间百分比徽标固定为与 `icon-btn` 相同的 32px 高度并居中对齐。
@@ -66,7 +67,7 @@
 - `bun run dev` 使用 `bun --bun x vite`（本环境无全局 `bunx`，等价于 `bunx --bun vite`）。
 - 单文件 HTML 使用 `scripts/build-single.ts` + Vite 内联插件 fallback（需求 §15.1 允许），不是 `bun build --compile --target=browser`；产物 `dist-single/index.html`。
 - 按后续要求**不再生成 Bun 可执行程序**：已移除 `build:exe` 脚本、`server.ts`、`gen-assets.ts`、`src/generated/` 与 `hopwise` 二进制；目前只保留静态站点与单文件 HTML 两个出口。
-- `bun test`（当前 127 项）、`bun run validate`（0 errors/0 warnings）、`bun run build` / `build:single` 均已通过（不再生成 Bun 可执行程序）。
+- `bun test`（当前 129 项）、`bun run validate`（0 errors/0 warnings）、`bun run build` / `build:single` 均已通过（不再生成 Bun 可执行程序）。
 - 过长时间线（TCP 2MSL 240s、OSPF Dead 40s、MAC 老化 300s）保留协议真实默认值，不篡改；通过步骤跳转/拖动/倍速观察。
 
 ## 6. 评审问题修复记录
@@ -86,7 +87,7 @@
   - OSPFv2 之前发送时 `stripMeta` 误删 `ospf.packetLen`，且 Hello 邻居列表未序列化；已按实际序列化字节计算 IPv4 totalLen/OSPF Packet Length/checksum，并在 Hello 载荷中写入 4 字节邻居 Router ID。OSPFv3 Hello 同样写入邻居 Router ID 并按实际字节计算长度/校验和。
   - FCS 统一：BGP/RIP/VXLAN 在构建后写入 TCP/UDP 校验和、IPv6 在写入 ICMPv6 校验和及逐跳改写 Hop Limit/MAC 后均调用 `recomputeEthernetFcs`；VXLAN 外层 UDP 校验和改为覆盖完整序列化 UDP 数据报（含内层帧与载荷）。
   - 修复 `makeEthFrame` 忽略外层 `payloadBytes` 以及 VLAN `taggedCopy`/`unitagCopy` 丢失 UDP 载荷的问题，保证 L2/VLAN 帧的 IPv4 totalLen、UDP length 与 FCS 一致。
-  - 全量 18 章 44 场景审计：Ethernet FCS、IPv4/IPv6/UDP/TCP/BGP/OSPF/OSPFv3 长度、IPv4/TCP/UDP/ICMP/ICMPv6/OSPF/OSPFv3 校验和、分片重组与 DF→ICMP 3/4 均无异常；`bun test` 127 项通过、`bun run validate` 0 errors/0 warnings。
+  - 全量 18 章 44 场景审计：Ethernet FCS、IPv4/IPv6/UDP/TCP/BGP/OSPF/OSPFv3 长度、IPv4/TCP/UDP/ICMP/ICMPv6/OSPF/OSPFv3 校验和、分片重组与 DF→ICMP 3/4 均无异常；`bun test` 129 项通过、`bun run validate` 0 errors/0 warnings。
 - **变体步骤编排与死引用修复**：变体校验新增可见步骤单调性与非空检查后，修复 31 处变体问题：对故障/参数下不适用步骤补 `when`（如 STP 非 RSTP/断链、LACP 故障、Ethernet 断链、IPv4 TTL=1/丢包、ICMP/ICMPv6/DHCP/TCP/BGP/VXLAN 故障），对缺事件步骤改用稳定的 `at` 绑定或改绑同刻存在的 `explain.marker`/决策事件（STP failover、LACP member-down、IPv4 LPM/分片、RIP、OSPFv3 DR 等），并补充故障专用兜底步骤（如 `tcp.retransmit`、`ospf.neighbor`、DHCP/TCP/BGP/VXLAN/ICMP/IPv4/IPv6 故障）；同时修正 `tcp.rst`、`dhcp.renew`、`lpm` 等默认绑定语义，移除 `tcp.retransmit` 中场景内不存在的 `[[field:udp.dstPort]]` 死引用，字段富文本校验改为要求该字段出现在当前场景时间线中。
 - **多变量组合校验与丢包确定化**：新增全部故障、每个参数极值 × 全部故障、全部参数 min/max 极值 × 全部故障组合校验；修复 `ipv4.lpm` 组合下 `lpm.ttl-expired` 在 `ipv4.ttl=1` 且 `fault.pc-a.route` 丢包时仍显示的问题（补故障条件并增加提前丢包兜底）；对 ARP、IPv6 ND、ICMP ping、DHCP、TCP 握手等丢包场景在故障下隐藏受丢包位置影响的具体步骤，改由通用丢包兜底解释。随后将链路丢包改为 `LossMode` 确定性模式：`Link.lossMode` 默认 `'first'`（丢失首个经过该链路的报文）、支持 `'every-n'`（每 N 包丢 1 包）与显式 `'random'`（才使用带种子 PRNG）；`FaultSpec`/`LinkSpec` 可配置 `lossMode`/`lossEvery`，`Sim` 内按链路维护发送计数。删除 `GUARANTEED_LOSS_SEED` 及校验器种子重跑逻辑，新增 `tests/engine/loss.test.ts` 覆盖三种模式，并在 `content.test.ts` 对 9 个种子断言丢包场景事件完全一致。
 - **故障文案与丢包模式展示**：11 个丢包故障统一改为确定性“首包必丢”标签/描述并显式设置 `lossMode: 'first'`；兜底步骤正文改为陈述实际首包丢弃对象（ARP 请求、NS、RS、DHCPDISCOVER、下一跳 ARP 等），不再使用“可能被丢弃/50%”概率口径；`arp.age` 与 `dhcp.renew` 在首包丢失导致缓存/地址不存在时隐藏。`Stage.tsx` 链路标签按 `lossMode` 显示当前模式（首包必丢 / 每 N 包丢 1 包 / 随机百分比），确定性模式不显示百分比；图例 `legendLinkLabel` 同步更新。

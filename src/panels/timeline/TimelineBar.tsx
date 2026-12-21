@@ -59,12 +59,14 @@ export default function TimelineBar() {
         <button
           class="btn small"
           title={`${t('prevEvent')} (←)`}
+          data-nav-shortcut="true"
           disabled={eventPos().index <= 1}
           onClick={() => prevEvent()}
         >← {t('prevEvent')}</button>
         <button
           class="icon-btn primary"
           style={{ 'border-color': 'var(--primary)' }}
+          data-nav-shortcut="true"
           title={`${playing() ? t('pause') : t('play')} (Space)`}
           aria-label={playing() ? t('pause') : t('play')}
           onClick={() => setPlayingState(!playing())}
@@ -74,6 +76,7 @@ export default function TimelineBar() {
         <button
           class="btn small"
           title={`${t('nextEvent')} (→)`}
+          data-nav-shortcut="true"
           disabled={eventPos().index >= eventPos().total}
           onClick={() => nextEvent()}
         >{t('nextEvent')} →</button>
