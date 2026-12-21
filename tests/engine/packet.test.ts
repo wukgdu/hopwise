@@ -2,11 +2,11 @@ import { describe, expect, it } from 'bun:test';
 import {
   buildPacket, checksum16, serializeFields, layerFields, findLayer, findField,
   recomputeIPv4Checksum, setField, clonePacket, transportChecksum, ipToInt, intToIp,
-  sameSubnet, networkAddress, maskToPrefix, crc32, packetContentBytes, compareMac,
+  sameSubnet, networkAddress, maskToPrefix, crc32, packetContentBytes, packetFrameBytes, compareMac,
 } from '../../src/engine/packet.ts';
 import { fragmentIPv4Packet } from '../../src/engine/protocols/ipv4.ts';
 import { createRng } from '../../src/engine/rng.ts';
-import { Sim } from '../../src/engine/sim.ts';
+import { Sim, runScenario } from '../../src/engine/sim.ts';
 import { loadScenario } from '../../src/content/catalog.ts';
 
 describe('packet construction, bit layout and checksums', () => {
@@ -107,6 +107,32 @@ describe('packet construction, bit layout and checksums', () => {
     expect(String(fcs.display)).toMatch(/^0x[0-9a-f]{8}$/);
     expect(p.layers[0].bitLength).toBe((14 + 28 + 4) * 8);
     expect(CRC(p)).toBe(crc32([...serializeFields('ethernet', { 'eth.dst': 'ff:ff:ff:ff:ff:ff', 'eth.src': '00:aa:00:00:00:01', 'eth.type': 0x0806 }), ...packetContentBytes(p.layers[1])]));
+  });
+
+  it('frame bytes include the Ethernet FCS trailer so the hex dump matches displayed fields', () => {
+    const p = buildPacket('eth-hex', [
+      { defKey: 'ethernet', values: { 'eth.dst': '00:bb:00:00:00:02', 'eth.src': '00:aa:00:00:00:01', 'eth.type': 0x0800 } },
+      { defKey: 'ipv4', values: { 'ipv4.version': 4, 'ipv4.ihl': 5, 'ipv4.totalLen': 32, 'ipv4.flags': 0, 'ipv4.ttl': 64, 'ipv4.proto': 17, 'ipv4.src': '10.0.0.1', 'ipv4.dst': '10.0.0.2' } },
+      { defKey: 'udp', values: { 'udp.srcPort': 50001, 'udp.dstPort': 9, 'udp.length': 12, 'udp.checksum': 0 }, payloadBytes: [0x41, 0x42, 0x43, 0x44] },
+    ]);
+    const content = packetContentBytes(p.layers[0]);
+    const frame = packetFrameBytes(p.layers[0]);
+    const fcs = String(findField(p, 'eth.fcs')!.field.value).replace(/^0x/, '').padStart(8, '0');
+    expect(frame.slice(0, content.length)).toEqual(content);
+    expect(frame.slice(-4)).toEqual([0, 1, 2, 3].map((i) => parseInt(fcs.slice(i * 2, i * 2 + 2), 16)));
+    expect(frame.length).toBe(p.layers[0].bitLength / 8);
+  });
+
+  it('MAC-learning demo frame carries DEMO payload and complete frame bytes include its FCS', async () => {
+    const sc = (await loadScenario('l2.ethernet', 'ethernet.mac-flood'))!;
+    const tl = runScenario(sc);
+    const pkt: any = tl.events.find((e) => e.kind === 'net.tx')!.data.packet;
+    const udp = findLayer(pkt, 'udp', 0)!;
+    expect(udp.payloadBytes).toEqual([0x44, 0x45, 0x4d, 0x4f]); // ASCII DEMO
+    const frame = packetFrameBytes(pkt.layers[0]);
+    const fcs = String(findField(pkt, 'eth.fcs')!.field.display).replace(/^0x/, '').padStart(8, '0');
+    expect(Buffer.from(frame.slice(-4)).toString('hex')).toBe(fcs);
+    expect(frame.length).toBe(14 + 20 + 8 + 4 + 4);
   });
 
   it('retains opaque payloadBytes on layers, includes them in content bytes and FCS', () => {

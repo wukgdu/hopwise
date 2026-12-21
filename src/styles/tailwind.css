@@ -580,6 +580,40 @@
 .field-block .f-name { color: var(--text-muted); font-size: 12px; }
 .field-block .f-val { color: var(--text); }
 
+.payload-box {
+  margin: 6px 8px 2px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  background: var(--surface-muted);
+  max-height: 132px;
+  overflow: auto;
+}
+
+.payload-box .payload-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+}
+
+.payload-box .payload-title strong {
+  color: var(--text);
+}
+
+.payload-box .payload-hex,
+.payload-box .payload-ascii {
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.payload-box .payload-ascii {
+  color: var(--text-muted);
+}
+
 .hex-dump {
   font-family: var(--font-mono);
   font-size: 12px;

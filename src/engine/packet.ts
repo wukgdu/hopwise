@@ -430,6 +430,28 @@ export function packetContentBytes(layer: Layer): number[] {
   return bytes;
 }
 
+/** Trailer fields (e.g. Ethernet FCS) are stored after the payload in the frame. */
+export function layerTrailerBytes(layer: Layer): number[] {
+  const def = packetDefs[layerDefKey(layer)];
+  const trailerFields = def.fields.filter((fd) => fd.trailer && fd.bits > 0);
+  if (trailerFields.length === 0) return [];
+  const bits: number[] = [];
+  for (const fd of trailerFields) {
+    const value = layer.fields.find((f) => f.id === fd.id)?.value ?? defaultValueFor(fd);
+    writeBits(bits, fieldValueToBigInt(fd, value), fd.bits);
+  }
+  return packBits(bits);
+}
+
+/** Complete frame bytes including nested payload and per-layer trailers (Ethernet FCS). */
+export function packetFrameBytes(layer: Layer): number[] {
+  const bytes = layerHeaderBytes(layer);
+  if (layer.payload) bytes.push(...packetFrameBytes(layer.payload));
+  if (layer.payloadBytes?.length) bytes.push(...layer.payloadBytes);
+  bytes.push(...layerTrailerBytes(layer));
+  return bytes;
+}
+
 /** Recompute Ethernet FCS over the current frame content (after any post-build field changes). */
 export function recomputeEthernetFcs(packet: Packet): void {
   const eth = packet.layers.find((l) => l.proto === 'ethernet');

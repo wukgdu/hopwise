@@ -54,14 +54,14 @@ export const chapter: ChapterModule = {
           id: 'eth.frame', title: L('以太网 II 帧入交换机', 'Ethernet II frame enters switch'),
           bind: { eventKind: 'net.tx', occurrence: 1 },
           body: {
-            zh: 'PC-A 发送帧到 PC-B 的 MAC。帧首部是 [[field:eth.dst|目的 MAC]]、[[field:eth.src|源 MAC]]、[[field:eth.type|EtherType]]（0x0800 表示 IPv4），帧尾是 [[field:eth.fcs|FCS]]（4 字节 CRC-32）。',
-            en: 'PC-A sends a frame to PC-B\'s MAC. The header contains [[field:eth.dst|destination MAC]], [[field:eth.src|source MAC]], [[field:eth.type|EtherType]] (0x0800 = IPv4), and the trailer holds [[field:eth.fcs|FCS]] (4-byte CRC-32).',
+            zh: 'PC-A 发送帧到 PC-B 的 MAC。帧首部是 [[field:eth.dst|目的 MAC]]、[[field:eth.src|源 MAC]]、[[field:eth.type|EtherType]]（0x0800 表示 IPv4），帧尾是 [[field:eth.fcs|FCS]]（4 字节 CRC-32）。示例帧的 UDP 载荷是 4 字节演示数据 DEMO（十六进制 44 45 4D 4F），不是协议首部字段；UDP 校验和为 0 表示未计算校验和（IPv4 允许）。',
+            en: 'PC-A sends a frame to PC-B\'s MAC. The header contains [[field:eth.dst|destination MAC]], [[field:eth.src|source MAC]], [[field:eth.type|EtherType]] (0x0800 = IPv4), and the trailer holds [[field:eth.fcs|FCS]] (4-byte CRC-32). The demo UDP payload is the 4-byte text DEMO (hex 44 45 4D 4F), not a protocol-header field; UDP checksum 0 means no checksum was computed (allowed in IPv4).',
           },
           focus: [{ type: 'node', id: 'PC-A' }, { type: 'link', id: 'L-A' }, { type: 'field', id: 'eth.dst' }, { type: 'field', id: 'eth.src' }],
           drawer: 'inspector',
           notes: {
-            zh: 'DIX Ethernet II 帧头 14 字节（6+6+2），FCS 4 字节位于载荷之后；出处 IEEE 802.3。',
-            en: 'DIX Ethernet II header is 14 bytes (6+6+2); FCS is a 4-byte trailer after payload. Source: IEEE 802.3.',
+            zh: 'DIX Ethernet II 帧头 14 字节（6+6+2），FCS 4 字节位于载荷之后；出处 IEEE 802.3。十六进制转储中 44 45 4D 4F 对应演示载荷文本 DEMO，末尾 4 字节为 FCS（本帧为 4 字节 CRC-32）。',
+            en: 'DIX Ethernet II header is 14 bytes (6+6+2); FCS is a 4-byte trailer after payload. Source: IEEE 802.3. In the hex dump 44 45 4D 4F spells the demo payload DEMO, and the final 4 bytes are the FCS (CRC-32 for this frame).',
           },
         },
         {

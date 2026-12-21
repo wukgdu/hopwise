@@ -5,7 +5,8 @@ export type UiKey =
   | 'inspector' | 'tables' | 'fsm' | 'explain' | 'step' | 'of' | 'prevStep' | 'nextStep' | 'notes'
   | 'params' | 'faults' | 'reset' | 'apply' | 'play' | 'pause' | 'prevEvent' | 'nextEvent'
   | 'speed' | 'start' | 'end' | 'loading' | 'selectScenario' | 'legend' | 'protocolLegend'
-  | 'noPacket' | 'selectPacket' | 'hexDump' | 'bitView' | 'field' | 'bits' | 'value' | 'source' | 'reason' | 'rfc'
+  | 'noPacket' | 'selectPacket' | 'hexDump' | 'hexDumpHint' | 'hexDumpNote' | 'bitView'
+  | 'payload' | 'bytes' | 'field' | 'bits' | 'value' | 'source' | 'reason' | 'rfc'
   | 'noTable' | 'selectNode' | 'selectTable' | 'emptyTable' | 'added' | 'removed' | 'modified'
   | 'stateMachine' | 'selectMachine' | 'currentState' | 'visualization' | 'noStateMachine'
   | 'playhead' | 'event' | 'time' | 'scenario' | 'chapter' | 'difficulty' | 'basic' | 'standard' | 'deep'
@@ -57,8 +58,12 @@ export const dict: Record<UiKey, Record<Lang, string>> = {
   legend: { zh: '图例', en: 'Legend' },
   protocolLegend: { zh: '协议图例', en: 'Protocol legend' },
   noPacket: { zh: '当前没有报文；可单步到发送事件或点击舞台报文。', en: 'No packet at this moment; step to a transmit event or click a packet on the stage.' },
+  payload: { zh: '载荷', en: 'Payload' },
+  bytes: { zh: '字节', en: 'bytes' },
   selectPacket: { zh: '选择报文', en: 'Select packet' },
   hexDump: { zh: '十六进制转储', en: 'Hex dump' },
+  hexDumpHint: { zh: '按字节显示当前完整报文（含各层载荷与以太网 FCS），左侧为偏移，右侧为 ASCII', en: 'Show the complete current frame bytes (including nested payloads and Ethernet FCS); offsets on the left, ASCII on the right' },
+  hexDumpNote: { zh: '每行左侧为帧内偏移，中间为十六进制字节，右侧为 ASCII。示例场景中的 DEMO（44 45 4D 4F）或重复的 A（41）是演示载荷；UDP 校验和 0 在 IPv4 下表示未计算校验和。', en: 'Left is the frame offset, middle is hex bytes, right is ASCII. DEMO (44 45 4D 4F) or repeated A (41) in demo scenarios is sample payload; UDP checksum 0 means no checksum computed in IPv4.' },
   bitView: { zh: '位级视图', en: 'Bit-level view' },
   field: { zh: '字段', en: 'Field' },
   bits: { zh: '位宽', en: 'Bits' },

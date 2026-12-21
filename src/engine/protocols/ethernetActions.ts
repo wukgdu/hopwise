@@ -20,7 +20,7 @@ function dummyFrame(sim: Sim, srcMac: string, dstMac: string, srcIp: string, dst
       },
       { defKey: 'udp', values: { 'udp.srcPort': 50000 + seq, 'udp.dstPort': 9, 'udp.length': 12, 'udp.checksum': 0 } },
     ],
-    payloadBytes: [0x41, 0x42, 0x43, 0x44],
+    payloadBytes: [0x44, 0x45, 0x4d, 0x4f],
   });
 }
 

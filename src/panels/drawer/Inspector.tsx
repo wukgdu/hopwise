@@ -6,7 +6,7 @@ import {
 import { pick, t } from '../../i18n/lang.ts';
 import { protoMeta } from '../../i18n/labels.ts';
 import type { Field, Layer, PacketState } from '../../engine/types.ts';
-import { packetContentBytes } from '../../engine/packet.ts';
+import { packetFrameBytes } from '../../engine/packet.ts';
 import { eventPacketId } from '../../app/eventSummary.ts';
 
 interface Segment { field: Field; row: number; start: number; span: number; first: boolean; }
@@ -36,7 +36,7 @@ function buildBitRows(layer: Layer): { rows: Segment[][]; totalBits: number } {
 function hexDump(layers: Layer[]): string {
   const bytes: number[] = [];
   try {
-    if (layers.length > 0) bytes.push(...packetContentBytes(layers[0]));
+    if (layers.length > 0) bytes.push(...packetFrameBytes(layers[0]));
   } catch { /* ignore */ }
   const lines: string[] = [];
   for (let i = 0; i < bytes.length; i += 16) {
@@ -164,6 +164,16 @@ export default function Inspector() {
                 </For>
               </div>
             </div>
+            <Show when={layer.payloadBytes && layer.payloadBytes.length > 0}>
+              <div class="payload-box">
+                <div class="payload-title">
+                  <strong>{t('payload')}</strong>
+                  <span>{layer.payloadBytes!.length} {t('bytes')}</span>
+                </div>
+                <div class="payload-hex">{layer.payloadBytes!.map((b) => b.toString(16).padStart(2, '0')).join(' ')}</div>
+                <div class="payload-ascii">{layer.payloadBytes!.map((b) => (b >= 32 && b < 127 ? String.fromCharCode(b) : '.')).join('')}</div>
+              </div>
+            </Show>
             <div class="row-meta">
               {totalBits} bit · {layer.fields.length} {t('field')}
             </div>
@@ -206,7 +216,7 @@ export default function Inspector() {
             )}
           </For>
         </select>
-        <button class="btn small" onClick={() => setShowHex(!showHex())} aria-pressed={showHex() ? "true" : "false"}>
+        <button class="btn small" title={t('hexDumpHint')} onClick={() => setShowHex(!showHex())} aria-pressed={showHex() ? "true" : "false"}>
           {t('hexDump')}
         </button>
       </div>
@@ -246,6 +256,7 @@ export default function Inspector() {
             </For>
             <Show when={showHex()}>
               <pre class="hex-dump">{hexDump(p().layers)}</pre>
+              <div class="row-meta">{t('hexDumpNote')}</div>
             </Show>
           </>
         )}
