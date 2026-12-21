@@ -7,6 +7,7 @@ import { pick, t } from '../../i18n/lang.ts';
 import { protoMeta } from '../../i18n/labels.ts';
 import type { Field, Layer, PacketState } from '../../engine/types.ts';
 import { packetContentBytes } from '../../engine/packet.ts';
+import { eventPacketId } from '../../app/eventSummary.ts';
 
 interface Segment { field: Field; row: number; start: number; span: number; first: boolean; }
 
@@ -67,11 +68,9 @@ export default function Inspector() {
     if (!st) return undefined;
     const sel = selectedPacket();
     if (sel && st.packets[sel]) return st.packets[sel];
-    const ev = currentEvent();
-    if (ev?.packet && st.packets[ev.packet]) return st.packets[ev.packet];
-    if (ev?.data?.packet?.id && st.packets[ev.data.packet.id]) return st.packets[ev.data.packet.id];
-    const list = packets();
-    return list[list.length - 1];
+    const pid = eventPacketId(currentEvent());
+    if (pid && st.packets[pid]) return st.packets[pid];
+    return undefined;
   });
 
   function moveTooltip(e: MouseEvent, field: Field, packetId: string) {

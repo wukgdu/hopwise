@@ -5,6 +5,7 @@ import { runScenario } from '../engine/sim.ts';
 import { adjacentEvent, eventCountAt, eventsForStep, stateAt } from '../engine/timeline.ts';
 import { isStepVisible } from '../engine/stepCondition.ts';
 import { lang, setLang, toggleLang } from '../i18n/lang.ts';
+import { eventPacketId } from './eventSummary.ts';
 
 export type Highlight =
   | { type: 'field'; id: string; packetId?: string }
@@ -149,11 +150,17 @@ export function setTime(t: number, explicitEventId?: string): void {
   const tl = timeline();
   if (!tl) return;
   const clamped = Math.max(0, Math.min(tl.duration, t));
+  const prevEvId = currentEventId();
   const evId = explicitEventId ?? lastEventAtOrBefore(clamped, tl);
   setTimeSignal(clamped);
   setCurrentEventId(evId);
   setStepIndex(stepForTime(clamped));
   const ev = evId ? tl.events.find((e) => e.id === evId) : currentEvent();
+  if (evId !== prevEvId) {
+    const pid = eventPacketId(ev);
+    setSelectedPacket(pid);
+    setHighlightSignal(pid ? { type: 'packet', id: pid } : null);
+  }
   const nodeIds = scenario()?.topology.nodes.map((n) => n.id) ?? [];
   if (!nodePinned() && ev?.node && nodeIds.includes(ev.node)) setSelectedNode(ev.node);
   else if (!selectedNode() || !nodeIds.includes(selectedNode()!)) setSelectedNode(nodeIds[0]);
@@ -271,6 +278,7 @@ export function resetPlayerForTimeline(): void {
         setTimeSignal(ev.t);
         setCurrentEventId(ev.id);
         setStepIndex(stepForTime(ev.t));
+        setSelectedPacket(eventPacketId(ev));
         if (ev.node && sc.topology.nodes.some((n) => n.id === ev.node)) setSelectedNode(ev.node);
       }
       const ev0 = ev ?? tl.events[tl.events.length - 1];
@@ -287,6 +295,7 @@ export function rerun(): void {
   const wasPlaying = playing();
   const tl = runScenario(sc, { params: { ...paramValues() }, faultOverrides: { ...faultValues() } });
   setTimeline(tl);
+  setCurrentEventId(undefined);
   flush();
   // Keep the current playback position when parameters/faults are re-run.
   const t = Math.max(0, Math.min(tl.duration, prevTime));

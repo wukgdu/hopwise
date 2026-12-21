@@ -8,6 +8,7 @@ import { pick, t } from '../i18n/lang.ts';
 import { protoMeta, eventKindColors } from '../i18n/labels.ts';
 import type { Link, Node, PacketState, ProtoId } from '../engine/types.ts';
 import { layerFields } from '../engine/packet.ts';
+import { eventLinkId, eventPacketId, eventSummary } from '../app/eventSummary.ts';
 
 function nodePos(sc: any, id: string): { x: number; y: number } {
   const n = sc?.topology.nodes.find((x: any) => x.id === id);
@@ -18,8 +19,10 @@ function linkEndpoints(sc: any, linkId: string | undefined, fromNode: string | u
   if (!linkId) return undefined;
   const l = sc?.topology.links.find((x: any) => x.id === linkId);
   if (!l) return undefined;
-  const A = nodePos(sc, l.a.node);
-  const B = nodePos(sc, l.b.node);
+  const pa = edgePort(sc, l, 'a');
+  const pb = edgePort(sc, l, 'b');
+  const A = pa ? { x: pa.dotX, y: pa.dotY } : nodePos(sc, l.a.node);
+  const B = pb ? { x: pb.dotX, y: pb.dotY } : nodePos(sc, l.b.node);
   return l.a.node === fromNode ? { a: A, b: B } : { a: B, b: A };
 }
 
@@ -197,11 +200,17 @@ export default function Stage() {
 
   function isPacketHighlighted(id: string): boolean {
     const h = highlight();
-    if (!h) return false;
-    if (h.type === 'packet') return h.id === id;
-    if (h.type === 'field' || h.type === 'layer') return h.packetId === id;
-    if (selectedPacket() === id) return true;
-    return false;
+    if (h?.type === 'packet') return h.id === id;
+    if ((h?.type === 'field' || h?.type === 'layer') && h.packetId === id) return true;
+    return selectedPacket() === id;
+  }
+
+  function currentEventPacketId(): string | undefined {
+    return eventPacketId(currentEvent());
+  }
+
+  function currentEventLinkId(): string | undefined {
+    return eventLinkId(currentEvent());
   }
 
   function linkById(id: string): Link | undefined {
@@ -248,7 +257,9 @@ export default function Stage() {
   const renderPackets = createMemo(() => {
     const list = visiblePackets();
     const placedLabels: Array<{ x: number; y: number }> = [];
-    const out: Array<{ p: PacketState; x: number; y: number; showLabel: boolean; proto: ProtoId; isVxlan: boolean; innerProto: ProtoId }> = [];
+    const out: Array<{ p: PacketState; x: number; y: number; showLabel: boolean; emphasize: boolean; proto: ProtoId; isVxlan: boolean; innerProto: ProtoId }> = [];
+    const activePid = currentEventPacketId();
+    const activeSel = selectedPacket();
     for (const p of list) {
       const pos = packetPosition(p);
       if (!pos) continue;
@@ -257,15 +268,16 @@ export default function Stage() {
       const jitterY = (((h >> 3) % 3) - 1) * 5;
       const x = pos.x + jitterX;
       const y = pos.y + jitterY;
-      let showLabel = p.status === 'in-flight';
+      const emphasize = p.id === activePid || p.id === activeSel;
+      let showLabel = p.status === 'in-flight' || emphasize;
       if (showLabel) {
         const lx = x;
         const ly = y - 9;
         const collides = placedLabels.some((q) => Math.abs(q.x - lx) < 58 && Math.abs(q.y - ly) < 15);
-        if (collides) showLabel = false;
+        if (collides && !emphasize) showLabel = false;
         else placedLabels.push({ x: lx, y: ly });
       }
-      out.push({ p, x, y, showLabel, proto: packetProto(p), isVxlan: p.layers.some((l) => l.proto === 'vxlan'), innerProto: p.layers.some((l) => l.proto === 'vxlan') ? innerProtoAfterVxlan(p) : packetProto(p) });
+      out.push({ p, x, y, showLabel, emphasize, proto: packetProto(p), isVxlan: p.layers.some((l) => l.proto === 'vxlan'), innerProto: p.layers.some((l) => l.proto === 'vxlan') ? innerProtoAfterVxlan(p) : packetProto(p) });
     }
     return out;
   });
@@ -273,27 +285,18 @@ export default function Stage() {
   function noteText(): string | undefined {
     const ev = currentEvent();
     if (!ev) return undefined;
-    const d = ev.data ?? {};
+    const d: any = ev.data ?? {};
     if (d.note && typeof d.note === 'object') return pick(d.note);
     if (d.text && typeof d.text === 'object') return pick(d.text);
-    if (d.reason) return typeof d.reason === 'string' ? d.reason : pick(d.reason as any);
+    if (d.reason && typeof d.reason === 'object') return pick(d.reason);
     return undefined;
-  }
-
-  function latestEventSummary(): string {
-    const ev = currentEvent();
-    if (!ev) return '';
-    if (ev.kind === 'table.insert' || ev.kind === 'table.update' || ev.kind === 'table.remove') {
-      return `${ev.kind} ${ev.node ?? ''} ${ev.table?.kind ?? ''}`;
-    }
-    return `${ev.kind}${ev.node ? ' @ ' + ev.node : ''}`;
   }
 
   return (
     <div class="stage-wrap">
       <Show when={sc()} fallback={<div class="stage-empty">{t('loading')}</div>}>
         <div class="stage-note">
-          <strong>{latestEventSummary()}</strong>
+          <strong>{eventSummary(currentEvent(), sc())}</strong>
           <Show when={noteText()}>{(n) => <div>{n()}</div>}</Show>
         </div>
         <div class="stage-toolbar">
@@ -331,7 +334,7 @@ export default function Stage() {
               const A = () => nodePos(sc(), l.a.node);
               const B = () => nodePos(sc(), l.b.node);
               const up = () => link()?.up ?? true;
-              const hl = () => isLinkHighlighted(l.id) || hoverLink() === l.id;
+              const hl = () => isLinkHighlighted(l.id) || hoverLink() === l.id || currentEventLinkId() === l.id;
               const mid = () => ({ x: (A().x + B().x) / 2, y: (A().y + B().y) / 2 });
               const label = () => {
                 const parts = [l.id];
@@ -439,7 +442,7 @@ export default function Stage() {
           {/* link endpoint ports */}
           <For each={sc()!.topology.links}>
             {(l) => {
-              const hl = () => isLinkHighlighted(l.id) || hoverLink() === l.id;
+              const hl = () => isLinkHighlighted(l.id) || hoverLink() === l.id || currentEventLinkId() === l.id;
               return (
                 <g pointer-events="none">
                   <For each={linkPorts(sc(), l)}>
@@ -475,12 +478,13 @@ export default function Stage() {
           <For each={renderPackets()}>
             {(item) => {
               const p = item.p;
-              const hl = isPacketHighlighted(p.id);
+              const evHl = () => currentEventPacketId() === p.id;
+              const hl = () => isPacketHighlighted(p.id) || evHl();
               return (
                 <g
                   data-stage-hit="packet"
                   transform={`translate(${item.x},${item.y})`}
-                  style={{ cursor: 'pointer', opacity: p.status === 'dropped' ? 0.7 : p.status === 'arrived' ? 0.5 : 1 }}
+                  style={{ cursor: 'pointer', opacity: item.emphasize ? 1 : p.status === 'dropped' ? 0.7 : p.status === 'arrived' ? 0.5 : 1 }}
                   onClick={(e) => {
                     e.stopPropagation();
                     if (didDrag) return;
@@ -492,20 +496,20 @@ export default function Stage() {
                 >
                   <Show when={item.isVxlan} fallback={
                     <>
-                      <rect x="-8" y="-5" width="16" height="10" rx="2" fill={colorOfProto(item.proto)} stroke={hl ? 'var(--highlight)' : 'var(--border)'} stroke-width={hl ? 2 : 1} />
+                      <rect x="-8" y="-5" width="16" height="10" rx="2" fill={colorOfProto(item.proto)} stroke={hl() ? 'var(--highlight)' : 'var(--border)'} stroke-width={hl() ? 2 : 1} />
                       <Show when={item.showLabel}>
-                        <text x="0" y="-9" text-anchor="middle" font-size="12" fill="var(--text-muted)" style={{ 'paint-order': 'stroke', stroke: 'var(--surface)', 'stroke-width': '3px' }}>{protoMeta[item.proto]?.abbr}</text>
+                        <text x="0" y="-9" text-anchor="middle" font-size="12" fill={item.emphasize ? 'var(--text)' : 'var(--text-muted)'} style={{ 'paint-order': 'stroke', stroke: 'var(--surface)', 'stroke-width': '3px' }}>{item.emphasize ? `${protoMeta[item.proto]?.abbr} · ${p.id}` : protoMeta[item.proto]?.abbr}</text>
                       </Show>
                     </>
                   }>
-                    <rect x="-10" y="-7" width="20" height="14" rx="2" fill="url(#vxlan-stripes)" stroke={hl ? 'var(--highlight)' : 'var(--text-muted)'} stroke-width={hl ? 2 : 1} stroke-dasharray="3 2" />
+                    <rect x="-10" y="-7" width="20" height="14" rx="2" fill="url(#vxlan-stripes)" stroke={hl() ? 'var(--highlight)' : 'var(--text-muted)'} stroke-width={hl() ? 2 : 1} stroke-dasharray="3 2" />
                     <rect x="-5" y="-3.5" width="10" height="7" rx="1" fill={colorOfProto(item.innerProto)} />
                     <Show when={item.showLabel}>
-                      <text x="0" y="-11" text-anchor="middle" font-size="12" fill="var(--text-muted)" style={{ 'paint-order': 'stroke', stroke: 'var(--surface)', 'stroke-width': '3px' }}>VXLAN</text>
+                      <text x="0" y="-11" text-anchor="middle" font-size="12" fill={item.emphasize ? 'var(--text)' : 'var(--text-muted)'} style={{ 'paint-order': 'stroke', stroke: 'var(--surface)', 'stroke-width': '3px' }}>{item.emphasize ? `VXLAN · ${p.id}` : 'VXLAN'}</text>
                     </Show>
                   </Show>
-                  <Show when={hl}>
-                    <circle cx="0" cy="0" r="18" fill="none" stroke="var(--highlight)" stroke-width="1.5" stroke-dasharray="3 3" />
+                  <Show when={hl()}>
+                    <circle cx="0" cy="0" r={item.emphasize ? 20 : 18} fill="none" stroke="var(--highlight)" stroke-width={item.emphasize ? 2 : 1.5} stroke-dasharray={evHl() ? undefined : '3 3'} />
                   </Show>
                   <Show when={p.status === 'dropped'}>
                     <text x="10" y="14" font-size="12" fill="var(--danger)">✕</text>

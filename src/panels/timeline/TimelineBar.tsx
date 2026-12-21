@@ -6,6 +6,7 @@ import {
 import { t } from '../../i18n/lang.ts';
 import { eventKindColors } from '../../i18n/labels.ts';
 import { eventsForStep } from '../../engine/timeline.ts';
+import { eventSummary } from '../../app/eventSummary.ts';
 
 function fmtMs(ms: number): string {
   if (ms >= 60000) {
@@ -88,7 +89,7 @@ export default function TimelineBar() {
               return (
                 <span
                   class="timeline-tick"
-                  title={`${ev.kind} @ ${fmtMs(ev.t)}${ev.node ? ' · ' + ev.node : ''}`}
+                  title={`${eventSummary(ev, scenario())} @ ${fmtMs(ev.t)}`}
                   style={{
                     left: `${left()}%`,
                     background: color,
