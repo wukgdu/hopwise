@@ -56,6 +56,7 @@ function routePrefixMatch(prefix: string, dstIp: string, dstIsV6: boolean): numb
 export interface SimOptions {
   params?: Record<string, number | string | boolean>;
   faultOverrides?: Record<string, boolean>;
+  /** PRNG seed; only consumed when a link uses lossMode='random'. */
   seed?: number;
 }
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { loadAllChapters, loadScenario } from '../../src/content/catalog.ts';
 import { runScenario } from '../../src/engine/sim.ts';
 import { validateAll } from '../../scripts/validate-content.ts';
-import { validateGlossary, validateProtocolDefinitions, validateScenario } from '../../src/engine/validate.ts';
+import { LOSS_SEED_SET, validateGlossary, validateProtocolDefinitions, validateScenario } from '../../src/engine/validate.ts';
 import { glossary } from '../../src/i18n/glossary.ts';
 import type { ChapterId, Scenario } from '../../src/engine/types.ts';
 
@@ -88,9 +88,24 @@ describe('content validation', () => {
     expect(issues.some((i) => i.level === 'error' && i.where.includes('combo.param.ipv4.ttl=min+allFaults') && i.message.includes('bind does not resolve'))).toBe(true);
   });
 
+  it('fixed seed set for explicit random-loss validation is bounded and unique', () => {
+    expect(LOSS_SEED_SET.length).toBeGreaterThanOrEqual(8);
+    expect(LOSS_SEED_SET.length).toBeLessThanOrEqual(16);
+    expect(new Set(LOSS_SEED_SET).size).toBe(LOSS_SEED_SET.length);
+    expect(LOSS_SEED_SET).toContain(0x5eed);
+  });
+
+  it('explicit random-loss variants are validated across the fixed seed set', async () => {
+    const sc = structuredClone((await loadScenario('l4.tcp', 'tcp.handshake-data'))!);
+    sc.id = 'random-loss-seed-test';
+    sc.faults[0].lossMode = 'random';
+    sc.faults[0].value = 0.2;
+    const issues = validateScenario(sc, { runFaults: true });
+    expect(issues.some((i) => i.level === 'error' && i.where.includes('@seed=2') && i.message.includes('bind does not resolve'))).toBe(true);
+  });
+
   it('loss faults are deterministic across simulator seeds', async () => {
     const chapters = await loadAllChapters();
-    const seeds = [0x5eed, 35, 1, 2, 7, 42, 123, 2024, 99991];
     for (const { chapter } of chapters) {
       for (const sc of chapter.scenarios) {
         if (!sc.faults.some((f) => f.kind === 'loss')) continue;
@@ -101,7 +116,7 @@ describe('content validation', () => {
         ];
         for (const variant of variants) {
           const reference = JSON.stringify(runScenario(sc, variant).events);
-          for (const seed of seeds) {
+          for (const seed of LOSS_SEED_SET) {
             expect(JSON.stringify(runScenario(sc, { ...variant, seed }).events), `${sc.id} seed=${seed}`).toBe(reference);
           }
         }

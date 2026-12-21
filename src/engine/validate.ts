@@ -5,6 +5,9 @@ import { eventsForStep, stateAt, type TimelineWithInitial } from './timeline.ts'
 import { isStepVisible } from './stepCondition.ts';
 import { glossaryMap } from '../i18n/glossary.ts';
 
+/** Fixed seed set used for explicit lossMode='random' variants (and content seed-sweep tests). */
+export const LOSS_SEED_SET = [0x5eed, 35, 1, 2, 7, 42, 123, 2024, 99991] as const;
+
 export interface ValidationIssue {
   level: 'error' | 'warning';
   where: string;
@@ -380,8 +383,27 @@ export function validateScenario(scenario: Scenario, opts: { runFaults?: boolean
         issues.push({ level: 'error', where: variantWhere, message: `Simulation threw: ${e?.message ?? e}` });
       }
     };
+    const usesRandomLoss = (simOpts: Parameters<typeof runScenario>[1]): boolean => {
+      const activeFaults = simOpts?.faultOverrides ?? {};
+      return scenario.topology.links.some((link) => {
+        let loss = link.loss ?? 0;
+        let mode = link.lossMode ?? 'first';
+        for (const f of scenario.faults) {
+          if (f.kind !== 'loss' || !activeFaults[f.id] || f.target !== link.id) continue;
+          loss = Number(f.value ?? 0.2);
+          if (f.lossMode !== undefined) mode = f.lossMode;
+        }
+        return loss > 0 && mode === 'random';
+      });
+    };
     const checkVariant = (variantWhere: string, simOpts: Parameters<typeof runScenario>[1]) => {
-      runVariant(variantWhere, simOpts);
+      if (usesRandomLoss(simOpts)) {
+        for (const seed of LOSS_SEED_SET) {
+          runVariant(seed === 0x5eed ? variantWhere : `${variantWhere}@seed=${seed}`, { ...simOpts, seed });
+        }
+      } else {
+        runVariant(variantWhere, simOpts);
+      }
     };
 
     const paramVariants: Array<{ label: string; params: Record<string, number | string | boolean> }> = [];

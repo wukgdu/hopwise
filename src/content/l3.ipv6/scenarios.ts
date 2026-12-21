@@ -25,7 +25,7 @@ export const chapter: ChapterModule = {
         { id: 'ipv6.hopLimit', label: L('初始 Hop Limit', 'Initial Hop Limit'), kind: 'number', min: 1, max: 255, step: 1, default: 64, affects: L('IPv6 报文 Hop Limit 初值；ND 报文按 RFC 4861 要求使用 255 跳限制（本演示可调初值用于转发实验）。', 'Initial IPv6 Hop Limit; ND messages use Hop Limit 255 per RFC 4861 (this demo parameter is for forwarding experiments).') },
       ],
       faults: [
-        { id: 'fault.link.loss', label: L('链路丢包 30%', '30% link loss'), kind: 'loss', target: 'L-AB', value: 0.3, description: L('模拟 NS/NA 丢失。', 'Simulate dropped NS/NA.') },
+        { id: 'fault.link.loss', label: L('L-AB 链路丢包（首包必丢）', 'L-AB link loss (first packet dropped)'), kind: 'loss', target: 'L-AB', value: 0.3, lossMode: 'first', description: L('确定性首包丢包：丢弃首个经过 L-AB 的 NS，目标主机收不到邻居请求。', 'Deterministic first-packet loss: drop the first NS on L-AB so the target receives no Neighbor Solicitation.') },
       ],
       script: [
         { at: 'start', action: 'ipv6.nd', args: { from: 'PC-A', to: '2001:db8:1::20' } },
@@ -76,12 +76,12 @@ export const chapter: ChapterModule = {
           drawer: 'tables',
         },
         {
-          id: 'nd.loss', title: L('链路丢包：NS 或 NA 丢失', 'Link loss: NS or NA dropped'),
+          id: 'nd.loss', title: L('链路丢包：首个 NS 被丢弃', 'Link loss: first NS dropped'),
           bind: { eventKind: 'net.drop', occurrence: 1 },
           when: { fault: 'fault.link.loss', active: true },
           body: {
-            zh: '链路 L-AB 注入 30% 丢包后，NS 或 NA 可能在链路上被丢弃（net.drop 原因 loss）：若 NS 丢失，目标主机不知道要解析的请求也不回 NA；若 NA 丢失，PC-A 不会把 2001:db8:1::20 的映射写入邻居缓存，后续仍无法直接封装。',
-            en: 'With 30% loss on L-AB, the NS or NA may be dropped (net.drop reason loss): if the NS is lost the target sees no request and sends no NA; if the NA is lost PC-A does not install the 2001:db8:1::20 mapping in its neighbor cache and still cannot frame packets directly.',
+            zh: '默认确定性首包丢包（lossMode=first）：PC-A 针对 2001:db8:1::20 发出的 NS 是 L-AB 上第一个报文，被丢弃（net.drop 原因 loss）；PC-B 收不到 NS，不回 NA，PC-A 也不会把该映射写入邻居缓存。',
+            en: 'With the deterministic first-packet default (lossMode=first), PC-A\'s NS for 2001:db8:1::20 is the first packet on L-AB and is dropped (net.drop reason loss); PC-B receives no NS, sends no NA, and PC-A never installs the mapping in its neighbor cache.',
           },
           focus: [{ type: 'link', id: 'L-AB' }, { type: 'node', id: 'PC-A' }, { type: 'node', id: 'PC-B' }],
           drawer: 'inspector',
@@ -106,7 +106,7 @@ export const chapter: ChapterModule = {
         { id: 'ipv6.prefix', label: L('通告前缀', 'Advertised prefix'), kind: 'select', options: [{ value: '2001:db8:1::/64', label: L('2001:db8:1::/64', '2001:db8:1::/64') }, { value: '2001:db8:2::/64', label: L('2001:db8:2::/64', '2001:db8:2::/64') }], default: '2001:db8:1::/64', affects: L('RA 中通告的 /64 前缀，主机据此生成全局地址。', 'The /64 prefix announced in RA; the host forms a global address from it.') },
       ],
       faults: [
-        { id: 'fault.ra.drop', label: L('链路丢包 30%', '30% link loss'), kind: 'loss', target: 'L-AR', value: 0.3, description: L('模拟 RS/RA 丢失。', 'Simulate RS/RA loss.') },
+        { id: 'fault.ra.drop', label: L('L-AR 链路丢包（首包必丢）', 'L-AR link loss (first packet dropped)'), kind: 'loss', target: 'L-AR', value: 0.3, lossMode: 'first', description: L('确定性首包丢包：丢弃首个经过 L-AR 的 Router Solicitation，R1 不会回复 RA。', 'Deterministic first-packet loss: drop the first Router Solicitation on L-AR so R1 sends no RA.') },
       ],
       script: [
         { at: 'start', action: 'ipv6.slaac', args: { host: 'PC-A', router: 'R1', hostLinkLocal: 'fe80::1' } },
@@ -146,16 +146,16 @@ export const chapter: ChapterModule = {
           drawer: 'inspector',
         },
         {
-          id: 'slaac.ra-lost', title: L('RA 丢失：无法生成全局地址', 'RA lost: no global address formed'),
+          id: 'slaac.ra-lost', title: L('首个 RS 被丢弃：无法生成全局地址', 'First RS dropped: no global address formed'),
           bind: { eventKind: 'net.drop', occurrence: 1 },
           when: { fault: 'fault.ra.drop', active: true },
           body: {
-            zh: '链路注入 30% 丢包后，R1 回复的 RA 在 L-AR 上丢失；PC-A 没有收到携带前缀与 A 标志的 RA，因此不会执行 EUI-64 组合全局地址，接口也没有配置 IPv6 全局地址。',
-            en: 'With 30% loss injected on L-AR, R1\'s RA is dropped; PC-A never receives an RA carrying the prefix and A flag, so it does not form a global address via EUI-64 and the interface remains without an IPv6 global address.',
+            zh: '默认确定性首包丢包（lossMode=first）：PC-A 发出的 Router Solicitation（RS）是 L-AR 上第一个报文，在链路上被丢弃（net.drop 原因 loss）；R1 收不到 RS，不回复携带前缀与 A 标志的 RA，PC-A 因此不会用 EUI-64 生成 IPv6 全局地址。',
+            en: 'With the deterministic first-packet default (lossMode=first), PC-A\'s Router Solicitation (RS) is the first packet on L-AR and is dropped (net.drop reason loss); R1 receives no RS and sends no RA carrying the prefix and A flag, so PC-A never forms an IPv6 global address via EUI-64.',
           },
           focus: [{ type: 'link', id: 'L-AR' }, { type: 'node', id: 'R1' }],
           drawer: 'inspector',
-          notes: { zh: '出处：RFC 4861 §4.2（RA 可能丢失，主机可重发 RS）；RFC 4862 §5.5（SLAAC 地址配置）。', en: 'Sources: RFC 4861 §4.2 (RA loss; host may retry RS); RFC 4862 §5.5 (SLAAC address configuration).' },
+          notes: { zh: '出处：RFC 4861 §4.1/§4.2（RS/RA 交换）；RFC 4862 §5.5（SLAAC 地址配置）。', en: 'Sources: RFC 4861 §4.1/§4.2 (RS/RA exchange); RFC 4862 §5.5 (SLAAC address configuration).' },
         },
       ],
       rfcRefs: ['RFC 4861 §4.1', 'RFC 4861 §4.2', 'RFC 4862 §5', 'RFC 4291'],

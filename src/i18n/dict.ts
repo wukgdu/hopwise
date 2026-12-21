@@ -19,7 +19,8 @@ export type UiKey =
   | 'legendPacketVxlan' | 'legendVxlanHeader' | 'legendLinkLabel' | 'legendFieldHover' | 'legendRowActive'
   | 'legendTimelineNet' | 'legendTimelineTable' | 'legendTimelineProto' | 'legendTimelineDrop'
   | 'legendComputedBadge' | 'legendLayerColor' | 'legendStepTick' | 'legendTitle' | 'zoomIn' | 'zoomOut' | 'fitView'
-  | 'onboarding' | 'onboardingBack' | 'onboardingNext' | 'onboardingStart' | 'onboardingSkip' | 'noVisibleSteps';
+  | 'onboarding' | 'onboardingBack' | 'onboardingNext' | 'onboardingStart' | 'onboardingSkip' | 'noVisibleSteps'
+  | 'lossModeFirst' | 'lossModeEveryN' | 'lossModeRandom';
 
 export const dict: Record<UiKey, Record<Lang, string>> = {
   appName: { zh: 'Hopwise · 逐跳', en: 'Hopwise' },
@@ -142,7 +143,7 @@ export const dict: Record<UiKey, Record<Lang, string>> = {
   legendPacketNormal: { zh: '报文块 16×10：按最外层协议色填充 + 缩写标签', en: 'Packet block 16×10: filled with outermost protocol color + abbreviation' },
   legendPacketVxlan: { zh: 'VXLAN 报文：外层描边 + 内层填充内层协议色', en: 'VXLAN packet: outer stroke + inner fill using inner protocol color' },
   legendVxlanHeader: { zh: 'VXLAN 头部：中性底 + 45° 斜纹 + 虚线描边', en: 'VXLAN header: neutral base + 45° stripes + dashed border' },
-  legendLinkLabel: { zh: '链路标签：链路 ID · cost / loss / MTU（非默认时显示）', en: 'Link label: link ID · cost / loss / MTU (when non-default)' },
+  legendLinkLabel: { zh: '链路标签：链路 ID · cost / 丢包模式 / MTU（非默认时显示；确定性丢包不显示百分比）', en: 'Link label: link ID · cost / loss mode / MTU (when non-default; deterministic loss omits percentages)' },
   legendFieldHover: { zh: '字段 hover：同协议色系描边加深 + 12% 浅色底，尺寸不变', en: 'Field hover: same protocol-family stroke + 12% tint, size unchanged' },
   legendRowActive: { zh: '选中表行：primary 描边高亮', en: 'Selected table row: primary outline' },
   legendTimelineNet: { zh: '网络/应用事件：圆点', en: 'Network/app events: circle' },
@@ -161,6 +162,9 @@ export const dict: Record<UiKey, Record<Lang, string>> = {
   onboardingStart: { zh: '开始探索', en: 'Get started' },
   onboardingSkip: { zh: '跳过，不再显示', en: "Skip, don't show again" },
   noVisibleSteps: { zh: '当前参数或故障组合下没有可讲解步骤，可在底部时间轴查看事件。', en: 'No explanation steps apply to the current parameter/fault combination; inspect events on the timeline below.' },
+  lossModeFirst: { zh: '丢包:首包必丢', en: 'loss:first drop' },
+  lossModeEveryN: { zh: '丢包:每N包丢1包', en: 'loss:every-N drop' },
+  lossModeRandom: { zh: '丢包:随机', en: 'loss:random' },
 };
 
 export function translate(key: UiKey, lang: Lang): string {

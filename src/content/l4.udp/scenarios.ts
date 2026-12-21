@@ -25,7 +25,7 @@ export const chapter: ChapterModule = {
         { id: 'ipv4.ttl', label: L('TTL 初值', 'Initial TTL'), kind: 'number', min: 1, max: 255, step: 1, default: 64, affects: L('外层 IPv4 TTL 初值。', 'Outer IPv4 initial TTL.') },
       ],
       faults: [
-        { id: 'fault.link.loss', label: L('链路丢包 30%', '30% link loss'), kind: 'loss', target: 'L-AB', value: 0.3, description: L('UDP 不重传，丢包直接丢失。', 'UDP does not retransmit; loss is final.') },
+        { id: 'fault.link.loss', label: L('L-AB 链路丢包（首包必丢）', 'L-AB link loss (first packet dropped)'), kind: 'loss', target: 'L-AB', value: 0.3, lossMode: 'first', description: L('确定性首包丢包：丢弃首个经过 L-AB 的 ARP 请求，后续重试报文正常通过；UDP 自身不重传。', 'Deterministic first-packet loss: drop the first ARP request on L-AB and pass later retries; UDP itself does not retransmit.') },
       ],
       script: [
         { at: 'start', action: 'udp.send', args: { from: 'PC-A', to: 'PC-B', srcPort: 50000, dstPort: 53, payload: 'hopwise' } },

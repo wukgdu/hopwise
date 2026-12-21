@@ -65,7 +65,7 @@
 - `bun run dev` 使用 `bun --bun x vite`（本环境无全局 `bunx`，等价于 `bunx --bun vite`）。
 - 单文件 HTML 使用 `scripts/build-single.ts` + Vite 内联插件 fallback（需求 §15.1 允许），不是 `bun build --compile --target=browser`；产物 `dist-single/index.html`。
 - 按后续要求**不再生成 Bun 可执行程序**：已移除 `build:exe` 脚本、`server.ts`、`gen-assets.ts`、`src/generated/` 与 `hopwise` 二进制；目前只保留静态站点与单文件 HTML 两个出口。
-- `bun test`（当前 118 项）、`bun run validate`（0 errors/0 warnings）、`bun run build` / `build:single` 均已通过（不再生成 Bun 可执行程序）。
+- `bun test`（当前 120 项）、`bun run validate`（0 errors/0 warnings）、`bun run build` / `build:single` 均已通过（不再生成 Bun 可执行程序）。
 - 过长时间线（TCP 2MSL 240s、OSPF Dead 40s、MAC 老化 300s）保留协议真实默认值，不篡改；通过步骤跳转/拖动/倍速观察。
 
 ## 6. 评审问题修复记录
@@ -85,10 +85,12 @@
   - OSPFv2 之前发送时 `stripMeta` 误删 `ospf.packetLen`，且 Hello 邻居列表未序列化；已按实际序列化字节计算 IPv4 totalLen/OSPF Packet Length/checksum，并在 Hello 载荷中写入 4 字节邻居 Router ID。OSPFv3 Hello 同样写入邻居 Router ID 并按实际字节计算长度/校验和。
   - FCS 统一：BGP/RIP/VXLAN 在构建后写入 TCP/UDP 校验和、IPv6 在写入 ICMPv6 校验和及逐跳改写 Hop Limit/MAC 后均调用 `recomputeEthernetFcs`；VXLAN 外层 UDP 校验和改为覆盖完整序列化 UDP 数据报（含内层帧与载荷）。
   - 修复 `makeEthFrame` 忽略外层 `payloadBytes` 以及 VLAN `taggedCopy`/`unitagCopy` 丢失 UDP 载荷的问题，保证 L2/VLAN 帧的 IPv4 totalLen、UDP length 与 FCS 一致。
-  - 全量 18 章 44 场景审计：Ethernet FCS、IPv4/IPv6/UDP/TCP/BGP/OSPF/OSPFv3 长度、IPv4/TCP/UDP/ICMP/ICMPv6/OSPF/OSPFv3 校验和、分片重组与 DF→ICMP 3/4 均无异常；`bun test` 118 项通过、`bun run validate` 0 errors/0 warnings。
+  - 全量 18 章 44 场景审计：Ethernet FCS、IPv4/IPv6/UDP/TCP/BGP/OSPF/OSPFv3 长度、IPv4/TCP/UDP/ICMP/ICMPv6/OSPF/OSPFv3 校验和、分片重组与 DF→ICMP 3/4 均无异常；`bun test` 120 项通过、`bun run validate` 0 errors/0 warnings。
 - **变体步骤编排与死引用修复**：变体校验新增可见步骤单调性与非空检查后，修复 31 处变体问题：对故障/参数下不适用步骤补 `when`（如 STP 非 RSTP/断链、LACP 故障、Ethernet 断链、IPv4 TTL=1/丢包、ICMP/ICMPv6/DHCP/TCP/BGP/VXLAN 故障），对缺事件步骤改用稳定的 `at` 绑定或改绑同刻存在的 `explain.marker`/决策事件（STP failover、LACP member-down、IPv4 LPM/分片、RIP、OSPFv3 DR 等），并补充故障专用兜底步骤（如 `tcp.retransmit`、`ospf.neighbor`、DHCP/TCP/BGP/VXLAN/ICMP/IPv4/IPv6 故障）；同时修正 `tcp.rst`、`dhcp.renew`、`lpm` 等默认绑定语义，移除 `tcp.retransmit` 中场景内不存在的 `[[field:udp.dstPort]]` 死引用，字段富文本校验改为要求该字段出现在当前场景时间线中。
 - **多变量组合校验与丢包确定化**：新增全部故障、每个参数极值 × 全部故障、全部参数 min/max 极值 × 全部故障组合校验；修复 `ipv4.lpm` 组合下 `lpm.ttl-expired` 在 `ipv4.ttl=1` 且 `fault.pc-a.route` 丢包时仍显示的问题（补故障条件并增加提前丢包兜底）；对 ARP、IPv6 ND、ICMP ping、DHCP、TCP 握手等丢包场景在故障下隐藏受丢包位置影响的具体步骤，改由通用丢包兜底解释。随后将链路丢包改为 `LossMode` 确定性模式：`Link.lossMode` 默认 `'first'`（丢失首个经过该链路的报文）、支持 `'every-n'`（每 N 包丢 1 包）与显式 `'random'`（才使用带种子 PRNG）；`FaultSpec`/`LinkSpec` 可配置 `lossMode`/`lossEvery`，`Sim` 内按链路维护发送计数。删除 `GUARANTEED_LOSS_SEED` 及校验器种子重跑逻辑，新增 `tests/engine/loss.test.ts` 覆盖三种模式，并在 `content.test.ts` 对 9 个种子断言丢包场景事件完全一致。
-- **极端组合讲解偏薄（THIN）复核结论（保留，不补步骤）**：按参数极值、参数对、全部故障与参数×全部故障共 59 个唯一变体出现可见步骤 ≤1/3；逐条归为以下 10 组，均已有稳定兜底/基线步骤，故保留而非虚构不存在的事件步骤。
+- **故障文案与丢包模式展示**：11 个丢包故障统一改为确定性“首包必丢”标签/描述并显式设置 `lossMode: 'first'`；兜底步骤正文改为陈述实际首包丢弃对象（ARP 请求、NS、RS、DHCPDISCOVER、下一跳 ARP 等），不再使用“可能被丢弃/50%”概率口径；`arp.age` 与 `dhcp.renew` 在首包丢失导致缓存/地址不存在时隐藏。`Stage.tsx` 链路标签按 `lossMode` 显示当前模式（首包必丢 / 每 N 包丢 1 包 / 随机百分比），确定性模式不显示百分比；图例 `legendLinkLabel` 同步更新。
+- **显式 random 丢包种子覆盖**：`validate.ts` 导出固定 9 种子集合 `LOSS_SEED_SET = [0x5eed, 35, 1, 2, 7, 42, 123, 2024, 99991]`；校验器通过有效链路/故障判定 `lossMode === 'random'` 的变体并对集合内每个种子逐一校验 bind/顺序/可见步骤，`content.test.ts` 断言集合大小 8–16、唯一且含默认种子，并新增测试确认 random 变体会输出 `@seed=` 校验错误；当前内容仍全部为确定性模式，多变量/种子覆盖与 `SimOptions.seed` 仅保留给显式 random 模式。
+- **极端组合讲解偏薄（THIN）复核结论（保留，不补步骤）**：按参数极值、参数对、全部故障与参数×全部故障共 67 个唯一变体出现可见步骤 ≤1/3；逐条归为以下 11 组，均已有稳定兜底/基线步骤，故保留而非虚构不存在的事件步骤。
 
 | 场景 | 变体组 | 可见/总步骤 | 保留步骤 | 结论 |
 |---|---|---|---|---|
@@ -98,6 +100,7 @@
 | ipv4.fragment | `ipv4.ttl=min`、`params:lo`（2） | 2/6 | 大报文入 R1 + TTL 超时兜底 | 保留：TTL=1 时不进入分片 |
 | icmp.ping | `ipv4.ttl=min`、`params:lo`、TTL min+allFaults、params lo+allFaults、TTL min+size min/max（6） | 2/6 | Echo 请求 + TTL 超时兜底 | 保留：TTL 超时替代 Echo 应答路径 |
 | icmp.ping | `fault.drop`、`allFaults`、TTL max+allFaults、size min/max+allFaults、params hi+allFaults（6） | 2/6 | Echo 请求 + 丢包兜底 | 保留：丢包位置不确定，保留通用丢包说明 |
+| dhcp.dora | `link.loss`、`allFaults`、leaseSeconds/offeredIp 极值+allFaults、params lo/hi+allFaults（8） | 2/6 | DHCPDISCOVER + 首包丢包兜底 | 保留：首包 DISCOVER 丢弃后 DORA/续租路径不成立 |
 | tcp.handshake-data | `link.loss`、`allFaults`、window/mss min/max+allFaults、params lo/hi+allFaults（8） | 1/5 | 握手丢包兜底 | 保留：确定性首包丢弃使握手未建立，仅兜底必要 |
 | tcp.retransmit | `link.down`、`allFaults`、window/mss/rto min/max+allFaults、params lo/hi+allFaults（10） | 1/5 | 链路断开兜底 | 保留：链路断开时无数据段/RTO 可讲 |
 | tcp.rst | `link.down`、`allFaults`、window/mss min/max+allFaults、params lo/hi+allFaults（8） | 1/3 | 链路断开与 RST 未送达兜底 | 保留：握手未完成、RST 无法送达对端 |

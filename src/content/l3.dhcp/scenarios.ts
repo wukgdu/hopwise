@@ -26,7 +26,7 @@ export const chapter: ChapterModule = {
         { id: 'dhcp.offeredIp', label: L('分配地址', 'Offered IP address'), kind: 'select', options: [{ value: '10.0.0.50', label: L('10.0.0.50', '10.0.0.50') }, { value: '10.0.0.60', label: L('10.0.0.60', '10.0.0.60') }], default: '10.0.0.50', affects: L('地址池中提供给客户端的地址。', 'Address offered from the pool.') },
       ],
       faults: [
-        { id: 'fault.link.loss', label: L('链路丢包 20%', '20% link loss'), kind: 'loss', target: 'L-AD', value: 0.2, description: L('模拟 DHCP 报文丢失。', 'Simulate dropped DHCP messages.') },
+        { id: 'fault.link.loss', label: L('L-AD 链路丢包（首包必丢）', 'L-AD link loss (first packet dropped)'), kind: 'loss', target: 'L-AD', value: 0.2, lossMode: 'first', description: L('确定性首包丢包：丢弃首个经过 L-AD 的 DHCPDISCOVER，地址获取流程无法完成。', 'Deterministic first-packet loss: drop the first DHCPDISCOVER on L-AD so address acquisition cannot complete.') },
       ],
       script: [
         { at: 'start', action: 'dhcp.dora', args: { client: 'PC-A', server: 'DHCP', offeredIp: '10.0.0.50', gateway: '10.0.0.1', dns: '10.0.0.1', mask: '255.255.255.0' } },
@@ -78,12 +78,12 @@ export const chapter: ChapterModule = {
           drawer: 'tables',
         },
         {
-          id: 'dhcp.loss', title: L('链路丢包：DORA 报文丢失，地址获取失败', 'Link loss: DORA message dropped; address not acquired'),
+          id: 'dhcp.loss', title: L('链路丢包：首个 DHCPDISCOVER 被丢弃', 'Link loss: first DHCPDISCOVER dropped'),
           bind: { eventKind: 'net.drop', occurrence: 1 },
           when: { fault: 'fault.link.loss', active: true },
           body: {
-            zh: 'L-AD 注入 20% 丢包后，DISCOVER/OFFER/REQUEST/ACK 或续租请求都可能在链路上被丢弃（net.drop 原因 loss）：任一 DORA 报文丢失都会使地址获取失败或停留在半途；若 ACK 丢失，PC-A 不会配置 10.0.0.50/255.255.255.0 与网关/DNS，后续续租发包也因无路由失败。',
-            en: 'With 20% loss on L-AD, DISCOVER/OFFER/REQUEST/ACK or a renewal request may be dropped (net.drop reason loss): losing any DORA message prevents address acquisition or leaves it incomplete; if the ACK is lost, PC-A never configures 10.0.0.50/255.255.255.0, gateway or DNS, and later renewal transmissions fail with no route.',
+            zh: '默认确定性首包丢包（lossMode=first）：PC-A 发出的 DHCPDISCOVER 是 L-AD 上第一个报文，被丢弃（net.drop 原因 loss）；DHCP 服务器收不到 DISCOVER，不会发送 OFFER，后续 REQUEST/ACK 也不存在，PC-A 因此无法获得 10.0.0.50/255.255.255.0 与网关/DNS 配置。',
+            en: 'With the deterministic first-packet default (lossMode=first), PC-A\'s DHCPDISCOVER is the first packet on L-AD and is dropped (net.drop reason loss); the DHCP server receives no DISCOVER, sends no OFFER, and no REQUEST/ACK follows, so PC-A never obtains 10.0.0.50/255.255.255.0, gateway or DNS configuration.',
           },
           focus: [{ type: 'link', id: 'L-AD' }, { type: 'node', id: 'PC-A' }],
           drawer: 'inspector',
@@ -91,6 +91,7 @@ export const chapter: ChapterModule = {
         {
           id: 'dhcp.renew', title: L('T1 续租', 'Renewal at T1'),
           bind: { eventKind: 'proto.timer', occurrence: 2 },
+          when: { fault: 'fault.link.loss', active: false },
           body: {
             zh: 'T1 到期时客户端向原服务器单播 DHCPREQUEST 续租（ciaddr 已配置，不再需要 Discover/Offer），服务器以 ACK 延长租期。',
             en: 'At T1 the client unicasts DHCPREQUEST to its server to renew (ciaddr set, no Discover/Offer needed); the server extends the lease with ACK.',

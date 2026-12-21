@@ -36,7 +36,7 @@ export const chapter: ChapterModule = {
       ],
       faults: [
         { id: 'fault.l12.down', label: L('断开 R1–R2', 'Bring R1–R2 down'), kind: 'link-down', target: 'L12', description: L('R2 无法从 R1 学习路由。', 'R2 cannot learn routes from R1.') },
-        { id: 'fault.l12.loss', label: L('R1–R2 丢包 30%', '30% loss on R1–R2'), kind: 'loss', target: 'L12', value: 0.3, description: L('周期性更新可能丢失。', 'Periodic updates may be lost.') },
+        { id: 'fault.l12.loss', label: L('R1–R2 链路丢包（首包必丢）', 'R1–R2 link loss (first packet dropped)'), kind: 'loss', target: 'L12', value: 0.3, lossMode: 'first', description: L('确定性首包丢包：丢弃首个经过 L12 的 RIPv1 更新（R1→R2），后续更新正常转发。', 'Deterministic first-packet loss: drop the first RIPv1 update on L12 (R1→R2); later updates pass normally.') },
       ],
       script: [
         { at: 'start', action: 'rip.v1-send', args: { from: 'R1', to: 'R2', command: 2, entries: [{ ip: '192.168.1.0', metric: 1 }] } },

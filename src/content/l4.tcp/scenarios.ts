@@ -30,7 +30,7 @@ export const chapter: ChapterModule = {
       topology: tcpTopology,
       params: baseParams,
       faults: [
-        { id: 'fault.link.loss', label: L('链路丢包 20%', '20% link loss'), kind: 'loss', target: 'L-AB', value: 0.2, description: L('观察丢包场景下握手/数据重试（本场景为确定性时间线）。', 'Observe handshake/data loss behavior (deterministic timeline here).') },
+        { id: 'fault.link.loss', label: L('L-AB 链路丢包（首包必丢）', 'L-AB link loss (first packet dropped)'), kind: 'loss', target: 'L-AB', value: 0.2, lossMode: 'first', description: L('确定性首包丢包：丢弃首个经过 L-AB 的 ARP 请求，PC-A 无法解析链路层地址，握手无法开始。', 'Deterministic first-packet loss: drop the first ARP request on L-AB; PC-A cannot resolve the link-layer address and the handshake cannot start.') },
       ],
       script: [
         { at: 'start', action: 'tcp.handshake', args: { client: 'PC-A', server: 'PC-B', clientPort: 40000, serverPort: 80, clientIsn: 1000, serverIsn: 5000 } },
@@ -83,12 +83,12 @@ export const chapter: ChapterModule = {
           drawer: 'tables',
         },
         {
-          id: 'tcp.synack-loss', title: L('链路丢包：握手报文丢失，连接未建立', 'Link loss: handshake packet dropped; connection not established'),
+          id: 'tcp.synack-loss', title: L('链路丢包：首个 ARP 请求被丢弃，握手无法开始', 'Link loss: first ARP request dropped; handshake cannot start'),
           bind: { eventKind: 'net.drop', occurrence: 1 },
           when: { fault: 'fault.link.loss', active: true },
           body: {
-            zh: 'L-AB 注入 20% 丢包后，握手阶段的 SYN、SYN/ACK 或 ACK 可能被丢弃（net.drop 原因 loss）：任一报文丢失都会使连接停留在半开/未建立状态，PC-A 无法进入 ESTABLISHED，后续数据段也不会传输。',
-            en: 'With 20% loss on L-AB, a handshake SYN, SYN/ACK or ACK may be dropped (net.drop reason loss): losing any of them leaves the connection half-open or unestablished, so PC-A never enters ESTABLISHED and no data segment is transferred.',
+            zh: '默认确定性首包丢包（lossMode=first）：PC-A 为把三次握手 SYN 发往 PC-B 而发出的 ARP 请求是 L-AB 上第一个报文，被丢弃（net.drop 原因 loss）；PC-A 无法解析 PC-B 的链路层地址，SYN 未发出，也就没有 SYN/ACK、ACK 或后续数据段，连接未建立。',
+            en: 'With the deterministic first-packet default (lossMode=first), PC-A\'s ARP request for reaching PC-B with the SYN is the first packet on L-AB and is dropped (net.drop reason loss); PC-A cannot resolve PC-B\'s link-layer address, the SYN is never sent, and there is no SYN/ACK, ACK or data segment—the connection is not established.',
           },
           focus: [{ type: 'link', id: 'L-AB' }, { type: 'node', id: 'PC-B' }],
           drawer: 'inspector',

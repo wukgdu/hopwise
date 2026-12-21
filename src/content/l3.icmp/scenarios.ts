@@ -34,7 +34,7 @@ export const chapter: ChapterModule = {
         { id: 'ping.size', label: L('ICMP 载荷大小（字节）', 'ICMP payload size (bytes)'), kind: 'number', min: 0, max: 32, step: 4, default: 32, affects: L('Echo 数据部分长度（本演示上限 32 字节）。', 'Echo data length (capped at 32 bytes in this demo).') },
       ],
       faults: [
-        { id: 'fault.drop', label: L('链路丢包 20%', '20% link loss'), kind: 'loss', target: 'L2', value: 0.2, description: L('观察丢包时 ping 无应答。', 'Observe no reply when a packet is lost.') },
+        { id: 'fault.drop', label: L('L2 链路丢包（首包必丢）', 'L2 link loss (first packet dropped)'), kind: 'loss', target: 'L2', value: 0.2, lossMode: 'first', description: L('确定性首包丢包：丢弃首个经过 R1–R2 链路（L2）的报文；本场景中为 R1 转发 Echo 请求前的下一跳 ARP 请求。', 'Deterministic first-packet loss: drop the first packet on the R1–R2 link (L2); here R1\'s next-hop ARP request before forwarding the Echo Request.') },
       ],
       script: [
         { at: 'start', action: 'ping', args: { from: 'PC-A', to: 'PC-B', count: 2 } },
@@ -97,12 +97,12 @@ export const chapter: ChapterModule = {
           notes: { zh: '出处：RFC 792（Time Exceeded）；路由器 TTL 到期处理见 RFC 1812 §5.3.1。', en: 'Sources: RFC 792 (Time Exceeded); router TTL expiry handling in RFC 1812 §5.3.1.' },
         },
         {
-          id: 'echo.loss', title: L('链路丢包：Echo 请求或应答丢失', 'Link loss: Echo Request or Reply dropped'),
+          id: 'echo.loss', title: L('链路丢包：首个下一跳 ARP 请求被丢弃', 'Link loss: first next-hop ARP request dropped'),
           bind: { eventKind: 'net.drop', occurrence: 1 },
           when: { param: 'ipv4.ttl', notEquals: 1, fault: 'fault.drop', active: true },
           body: {
-            zh: 'L2 注入 20% 丢包后，Echo Request 或 Echo Reply 可能被丢弃（net.drop 原因 loss）；无论哪一跳丢失，PC-A 都收不到对应的 Echo Reply，ping 表现为无应答。若 TTL=1，报文在 R1 已超时，不会进入 L2 丢包路径。',
-            en: 'With 20% loss on L2, the Echo Request or Echo Reply may be dropped (net.drop reason loss); whichever hop loses it, PC-A receives no matching Echo Reply and ping shows no reply. With TTL=1 the packet already expires at R1 and never enters the L2 loss path.',
+            zh: '默认确定性首包丢包（lossMode=first）：R1 为转发首个 Echo Request 向 R2 解析下一跳 MAC 时发出的 ARP 请求是 L2 上第一个报文，被丢弃（net.drop 原因 loss）；首个 Echo 请求无法完成下一跳封装并发往 R2/PC-B。若 TTL=1，报文在 R1 已超时，不会进入 L2 丢包路径。',
+            en: 'With the deterministic first-packet default (lossMode=first), R1\'s ARP request resolving next hop R2 for the first Echo Request is the first packet on L2 and is dropped (net.drop reason loss); the first Echo Request cannot be encapsulated toward R2/PC-B. With TTL=1 the packet already expires at R1 and never enters the L2 loss path.',
           },
           focus: [{ type: 'link', id: 'L2' }, { type: 'node', id: 'R2' }, { type: 'field', id: 'icmp.type' }],
           drawer: 'inspector',

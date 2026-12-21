@@ -338,7 +338,12 @@ export default function Stage() {
                 const lk = link();
                 if (lk?.cost !== undefined) parts.push(`cost ${lk.cost}`);
                 else if (l.cost !== undefined) parts.push(`cost ${l.cost}`);
-                if (lk && lk.loss > 0) parts.push(`loss ${(lk.loss * 100).toFixed(0)}%`);
+                if (lk && lk.loss > 0) {
+                  const mode = lk.lossMode ?? 'first';
+                  if (mode === 'random') parts.push(`${t('lossModeRandom')} ${(lk.loss * 100).toFixed(0)}%`);
+                  else if (mode === 'every-n') parts.push(`${t('lossModeEveryN')}(${Math.max(1, Math.floor(lk.lossEvery ?? 3))})`);
+                  else parts.push(t('lossModeFirst'));
+                }
                 if (lk && lk.mtu !== 1500) parts.push(`MTU ${lk.mtu}`);
                 return parts.join(' · ');
               };

@@ -26,7 +26,7 @@ export const chapter: ChapterModule = {
         { id: 'arp.retryMs', label: L('请求重试间隔（毫秒）', 'Request retry interval (ms)'), kind: 'number', min: 0, max: 5000, step: 100, default: 0, affects: L('0 表示不自动重试；大于 0 时按间隔重发 ARP 请求。', '0 disables retry; otherwise retransmit ARP requests at this interval.') },
       ],
       faults: [
-        { id: 'fault.link.loss', label: L('链路丢包率 50%', 'Set link loss to 50%'), kind: 'loss', target: 'L-AB', value: 0.5, description: L('模拟丢包导致 ARP 请求/应答可能丢失。', 'Simulate loss where ARP request/reply may be dropped.') },
+        { id: 'fault.link.loss', label: L('L-AB 链路丢包（首包必丢）', 'L-AB link loss (first packet dropped)'), kind: 'loss', target: 'L-AB', value: 0.5, lossMode: 'first', description: L('确定性首包丢包：丢弃首个经过 L-AB 的 ARP 请求，其余报文正常转发，便于稳定观察丢包后果。', 'Deterministic first-packet loss: drop the first ARP request on L-AB and pass later packets, giving a stable teaching timeline.') },
         { id: 'fault.arp.age10', label: L('老化时间改为 10 秒', 'Set aging to 10 s'), kind: 'param', target: 'arp.ageSeconds', value: 10, description: L('覆盖 ARP 老化参数。', 'Override ARP aging parameter.') },
       ],
       script: [
@@ -90,12 +90,12 @@ export const chapter: ChapterModule = {
           drawer: 'tables',
         },
         {
-          id: 'arp.loss', title: L('链路丢包：ARP 请求或应答丢失', 'Link loss: ARP request or reply dropped'),
+          id: 'arp.loss', title: L('链路丢包：首个 ARP 请求被丢弃', 'Link loss: first ARP request dropped'),
           bind: { eventKind: 'net.drop', occurrence: 1 },
           when: { fault: 'fault.link.loss', active: true },
           body: {
-            zh: '链路 L-AB 注入 50% 丢包后，ARP 请求或应答可能在链路上被丢弃（net.drop 原因 loss）：若请求丢失，目标主机收不到请求也不会学习发送方；若应答丢失，发起方收不到应答、ARP 缓存不会写入该表项。',
-            en: 'With 50% loss on L-AB, the ARP request or reply may be dropped (net.drop reason loss): if the request is lost the target receives nothing and does not learn the sender; if the reply is lost the initiator gets no answer and does not install the cache entry.',
+            zh: '默认确定性首包丢包（lossMode=first）：PC-A 发出的首个 ARP 请求是 L-AB 上第一个报文，被丢弃（net.drop 原因 loss）；PC-B 收不到请求，既不学习发送方也不回 ARP 应答，PC-A 的 ARP 缓存不会写入 10.0.0.2 表项。',
+            en: 'With the deterministic first-packet default (lossMode=first), the first ARP request sent by PC-A is the first packet on L-AB and is dropped (net.drop reason loss); PC-B receives no request, learns nothing and sends no reply, and PC-A never installs the 10.0.0.2 cache entry.',
           },
           focus: [{ type: 'link', id: 'L-AB' }, { type: 'node', id: 'PC-A' }],
           drawer: 'inspector',
@@ -103,6 +103,7 @@ export const chapter: ChapterModule = {
         {
           id: 'arp.age', title: L('ARP 缓存老化', 'ARP cache aging'),
           bind: { eventKind: 'table.age', occurrence: 1 },
+          when: { fault: 'fault.link.loss', active: false },
           body: {
             zh: '超过老化阈值（本场景默认 300 秒，可调）后动态表项被删除，后续通信会重新触发 ARP 请求。RFC 826 没有规定老化定时器值。',
             en: 'After the aging threshold (300 s default here, adjustable) the dynamic entry is removed and later traffic triggers ARP again. RFC 826 specifies no aging timer value.',

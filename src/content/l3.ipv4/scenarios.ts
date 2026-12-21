@@ -31,7 +31,7 @@ export const chapter: ChapterModule = {
         { id: 'ipv4.ttl', label: L('初始 TTL', 'Initial TTL'), kind: 'number', min: 1, max: 255, step: 1, default: 64, affects: L('发送方设置 IPv4 TTL 初值；每跳至少减 1。', 'Initial IPv4 TTL set by sender; decremented at least 1 per hop.') },
       ],
       faults: [
-        { id: 'fault.r1r2.loss', label: L('R1–R2 链路丢包 50%', '50% loss on R1–R2'), kind: 'loss', target: 'L2', value: 0.5, description: L('模拟中间链路丢包。', 'Simulate loss on an intermediate link.') },
+        { id: 'fault.r1r2.loss', label: L('R1–R2 链路丢包（首包必丢）', 'R1–R2 link loss (first packet dropped)'), kind: 'loss', target: 'L2', value: 0.5, lossMode: 'first', description: L('确定性首包丢包：丢弃首个经过 R1–R2 链路（L2）的报文；本场景中为 R1 请求下一跳 MAC 的 ARP 请求。', 'Deterministic first-packet loss: drop the first packet on the R1–R2 link (L2); here the ARP request resolving the next hop.') },
         { id: 'fault.ttl1', label: L('初始 TTL 改为 1', 'Set initial TTL to 1'), kind: 'param', target: 'ipv4.ttl', value: 1, description: L('触发首跳 TTL 超时。', 'Trigger TTL expiry at the first hop.') },
       ],
       script: [
@@ -95,12 +95,12 @@ export const chapter: ChapterModule = {
           notes: { zh: '出处：RFC 792（Time Exceeded）；路由器 TTL 到期处理见 RFC 1812 §5.3.1。', en: 'Sources: RFC 792 (Time Exceeded); router TTL expiry handling in RFC 1812 §5.3.1.' },
         },
         {
-          id: 'ipv4.link-loss', title: L('中间链路丢包：无法到达 R2', 'Intermediate link loss: R2 unreachable'),
+          id: 'ipv4.link-loss', title: L('中间链路丢包：首个 ARP 请求被丢弃', 'Intermediate link loss: first ARP request dropped'),
           bind: { eventKind: 'net.drop', occurrence: 1 },
           when: { fault: 'fault.r1r2.loss', active: true },
           body: {
-            zh: 'R1–R2 链路注入 50% 丢包后，本确定性时间线中的 ARP 响应被丢弃，R1 无法完成下一跳解析，转发包停在 R1 一侧；因此没有 R2 转发和目的主机收包。',
-            en: 'With 50% loss injected on R1–R2, the ARP reply is dropped in this deterministic timeline, so R1 cannot resolve the next hop and forwarding stops at R1; there is no R2 forwarding or destination receipt.',
+            zh: '默认确定性首包丢包（lossMode=first）：R1 为转发目的包向下一跳 R2 发出的 ARP 请求是 L2 上第一个报文，在链路上被丢弃（net.drop 原因 loss）；R1 无法完成下一跳 MAC 解析，转发停在 R1，因此没有 R2 转发和目的主机收包。',
+            en: 'With the deterministic first-packet default (lossMode=first), R1\'s ARP request for next hop R2 is the first packet on L2 and is dropped (net.drop reason loss); R1 cannot resolve the next-hop MAC, forwarding stops at R1, and there is no R2 forwarding or destination receipt.',
           },
           focus: [{ type: 'link', id: 'L2' }, { type: 'node', id: 'R1' }],
           drawer: 'inspector',
@@ -143,7 +143,7 @@ export const chapter: ChapterModule = {
         { id: 'ipv4.ttl', label: L('初始 TTL', 'Initial TTL'), kind: 'number', min: 1, max: 255, step: 1, default: 64, affects: L('初始 TTL。', 'Initial TTL.') },
       ],
       faults: [
-        { id: 'fault.pc-a.route', label: L('模拟丢包（链路 L-A）', 'Simulate loss on L-A'), kind: 'loss', target: 'L-A', value: 0.3, description: L('在接入链路注入丢包。', 'Inject loss on the access link.') },
+        { id: 'fault.pc-a.route', label: L('L-A 链路丢包（首包必丢）', 'L-A link loss (first packet dropped)'), kind: 'loss', target: 'L-A', value: 0.3, lossMode: 'first', description: L('确定性首包丢包：丢弃首个经过接入链路 L-A 的报文；本场景中为 PC-A 解析默认下一跳的 ARP 请求。', 'Deterministic first-packet loss: drop the first packet on access link L-A; here PC-A\'s ARP request for the default next hop.') },
       ],
       script: [
         { at: 'start', action: 'ping', args: { from: 'PC-A', to: '10.1.2.9', count: 1 } },
@@ -219,12 +219,12 @@ export const chapter: ChapterModule = {
           drawer: 'inspector',
         },
         {
-          id: 'lpm.loss', title: L('接入链路丢包：探测可能在到达 R1 前丢失', 'Access-link loss: probes may drop before R1'),
+          id: 'lpm.loss', title: L('接入链路丢包：首个 ARP 请求被丢弃', 'Access-link loss: first ARP request dropped'),
           bind: { eventKind: 'net.drop', occurrence: 1 },
           when: { fault: 'fault.pc-a.route', active: true },
           body: {
-            zh: 'L-A 注入 30% 丢包后，探测包可能在 PC-A 到 S1 的接入链路就被丢弃（net.drop 原因 loss）；被丢弃的探测不会到达 R1，因此不会产生前缀匹配或 TTL 超时事件。无论 TTL 初值如何，丢包故障下都先可能出现这种提前丢失。',
-            en: 'With 30% loss on L-A, a probe may be dropped on the PC-A to S1 access link (net.drop reason loss); a dropped probe never reaches R1, so it produces neither a prefix-match nor a TTL-expiry event. Regardless of the initial TTL, this early loss can occur under the loss fault.',
+            zh: '默认确定性首包丢包（lossMode=first）：PC-A 为解析默认下一跳 10.0.0.1 发出的首个 ARP 请求是 L-A 上第一个报文，被丢弃（net.drop 原因 loss）；首个探测因此无法到达 R1，也不会产生该探测的前缀匹配或 TTL 超时事件。',
+            en: 'With the deterministic first-packet default (lossMode=first), PC-A\'s first ARP request resolving default next hop 10.0.0.1 is the first packet on L-A and is dropped (net.drop reason loss); the first probe never reaches R1, so it produces neither a prefix-match nor a TTL-expiry event.',
           },
           focus: [{ type: 'link', id: 'L-A' }, { type: 'node', id: 'PC-A' }],
           drawer: 'inspector',
@@ -254,7 +254,7 @@ export const chapter: ChapterModule = {
       ],
       faults: [
         { id: 'fault.mtu400', label: L('R1–PC-B MTU 改为 400', 'Set R1–PC-B MTU to 400'), kind: 'mtu', target: 'L2', value: 400, description: L('产生更多分片。', 'Produce more fragments.') },
-        { id: 'fault.loss', label: L('分片链路丢包 30%', '30% loss on L2'), kind: 'loss', target: 'L2', value: 0.3, description: L('模拟分片丢失。', 'Simulate fragment loss.') },
+        { id: 'fault.loss', label: L('L2 链路丢包（首包必丢）', 'L2 link loss (first packet dropped)'), kind: 'loss', target: 'L2', value: 0.3, lossMode: 'first', description: L('确定性首包丢包：丢弃首个经过 R1–PC-B 链路（L2）的报文；本场景中为 R1 解析 PC-B 的 ARP 请求。', 'Deterministic first-packet loss: drop the first packet on the R1–PC-B link (L2); here R1\'s ARP request for PC-B.') },
       ],
       script: [
         { at: 'start', action: 'udp.send', args: { from: 'PC-A', to: 'PC-B', srcPort: 50000, dstPort: 9, payload: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' } },
@@ -317,12 +317,12 @@ export const chapter: ChapterModule = {
           notes: { zh: '出处：RFC 792（Time Exceeded）；分片规则与 DF 见 RFC 791 §3.1/§3.2。', en: 'Sources: RFC 792 (Time Exceeded); fragmentation rules and DF in RFC 791 §3.1/§3.2.' },
         },
         {
-          id: 'frag.loss', title: L('分片链路丢包：分片未能送达', 'Fragment link loss: fragments not delivered'),
+          id: 'frag.loss', title: L('分片链路丢包：首个 ARP 请求被丢弃', 'Fragment link loss: first ARP request dropped'),
           bind: { eventKind: 'net.drop', occurrence: 1 },
           when: { fault: 'fault.loss', active: true },
           body: {
-            zh: 'L2 注入 30% 丢包后，本确定性时间线中 R1 发往 PC-B 的 ARP 请求/响应路径丢包，R1 未能发出分片，目的主机也没有可重组的片段；重组要求收齐连续分片，任一关键片段丢失都会失败。',
-            en: 'With 30% loss injected on L2, the ARP exchange to PC-B drops in this deterministic timeline, so R1 never transmits fragments and the destination has nothing to reassemble; reassembly requires all contiguous fragments, and a lost key fragment fails.',
+            zh: '默认确定性首包丢包（lossMode=first）：R1 为把分片发往 PC-B 而发出的 ARP 请求是 L2 上第一个报文，被丢弃（net.drop 原因 loss）；R1 无法解析 PC-B 的 MAC，已计算好的分片不会发出，目的主机也没有可重组的片段。',
+            en: 'With the deterministic first-packet default (lossMode=first), R1\'s ARP request for PC-B is the first packet on L2 and is dropped (net.drop reason loss); R1 cannot resolve PC-B\'s MAC, the computed fragments are never sent, and the destination has nothing to reassemble.',
           },
           focus: [{ type: 'link', id: 'L2' }, { type: 'node', id: 'R1' }],
           drawer: 'inspector',

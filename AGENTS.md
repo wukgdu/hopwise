@@ -76,7 +76,7 @@ bun run build:single # 单文件 HTML -> dist-single/index.html（Vite 内联方
 - 场景时长可能因协议真实默认定时器较长（如 TCP 2MSL = 240s、OSPF Dead 40s、MAC 老化 300s）；不要为了演示擅自改数值而不注明——用步骤跳转/倍速/拖动。
 - IS-IS 演示帧的 EtherType 置 0 只是没有 LLC 层的占位简化（真实为 IEEE 802.3 LLC ISO-SAP 0xFE），状态/常量/TLV 仍以 RFC 1142/1195 为准；RIP/RIPv2/IS-IS 为后续追加的可选扩展，不要把它们混入需求主线四件套校验之外的虚构数值。
 - 单文件 HTML 使用 `scripts/build-single.ts` + Vite 内联插件（不是 `bun build --compile --target=browser`），这是需求 §15.1 允许的 fallback，原因与出口说明记录在 `docs/NOTES.md` §5。
-- 链路丢包故障默认确定性 `lossMode: 'first'`（首包必丢，`Link.lossMode` 默认 `first`，支持显式 `every-n`/`random`）；只有显式 `random` 才调用 `sim.rng`。校验器不再重跑必丢种子，`tests/content/content.test.ts` 断言多个种子下丢包场景事件一致，改默认种子或丢包实现时务必保持该测试通过。
+- 链路丢包故障默认确定性 `lossMode: 'first'`（首包必丢，`Link.lossMode` 默认 `first`，支持显式 `every-n`/`random`）；只有显式 `random` 才调用 `sim.rng`。校验器对显式 `random` 变体使用固定 `LOSS_SEED_SET`（9 个种子）逐一校验；`tests/content/content.test.ts` 断言当前内容在种子集合下丢包场景事件一致，并覆盖 random 变体的种子报错路径，改默认种子、文案或丢包实现时务必保持相关测试通过。
 
 ## 5. 提交前检查
 
