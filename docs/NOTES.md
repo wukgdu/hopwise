@@ -50,7 +50,7 @@
 - **顶栏标识图例**：语言切换按钮左侧新增“图例/Legend”按钮，点击用 Kobalte Dialog 弹出标识图例窗口（协议层色条/缩写、节点形状与选中状态、链路 up/down/标签、报文与 VXLAN 封装、字段 hover/computed/选中行、表行增删改标记、时间轴事件形状、状态机 current/traversed/untraversed），内容随双语切换并带滚动。
 - **术语标记解析**：`ExplainPanel.renderMarkup` 在 `term` 分支处理后漏更新 `last = MARKUP_RE.lastIndex`，导致 `[[term:...]]` 原文在正文末尾重复泄漏；已在 `continue` 前同步游标修复，富文本只输出术语按钮与说明文字。
 - **报文检查器无顶部重复信息**：悬浮 tooltip 已展示字段名称/取值/描述/出处，锁定高亮字段时不再在检查器上方额外渲染 `.field-info` 重复信息块。
-- **步骤可见性与严格 bind 校验**：`ExplainStep` 新增可选 `when`（按参数值或故障激活状态隐藏步骤，如 `lacp.mode=active`、`fault.link.down` 关闭时）；`visibleSteps` 统一驱动讲解栏、步骤计数、时间轴 step 标记、步骤导航与无步骤提示。`eventsForStep(..., {strict:true})` 关闭缺事件回退；校验器默认时间线、参数变体与故障变体都按严格模式检查当前可见步骤，且对 `when` 引用做参数/故障存在性与取值校验。LACP passive 时隐藏 `lacp.pdu`/`lacp.attached`，其余步骤正文动态说明 passive 行为；破坏性故障下无事件可绑定的步骤也按 `fault` 条件隐藏，全部隐藏时讲解栏给出“无可见步骤，请看时间轴”提示。
+- **步骤可见性与严格 bind 校验**：`ExplainStep` 新增可选 `when`（按参数值或故障激活状态隐藏步骤，如 `lacp.mode=active`、`fault.link.down` 关闭时）；`visibleSteps` 统一驱动讲解栏、步骤计数、时间轴 step 标记、步骤导航与无步骤提示。`eventsForStep(..., {strict:true})` 关闭缺事件回退；校验器默认时间线、参数变体与故障变体都按严格模式检查当前可见步骤，且对 `when` 引用做参数/故障存在性与取值校验；变体下还要求可见步骤按事件索引严格递增且至少有一个可见步骤。LACP passive 时隐藏 `lacp.pdu`/`lacp.attached`，其余步骤正文动态说明 passive 行为；破坏性故障下无事件可绑定的步骤按 `fault` 条件隐藏并补充故障专用兜底步骤（如 `tcp.retransmit` 的 `rto.link-down`、`ospf.neighbor` 的 `ospf.link-down`），全部隐藏时讲解栏给出“无可见步骤，请看时间轴”提示。
 - **讲解引用点击兜底**：`applyFocusRef` 在当前时刻找不到字段/报文/表行/状态时，会通过 `focusTarget.ts` 在时间线事件中寻找最近的相关事件并跳转过去（保持高亮/选中），解决“先讲后发生/刚撤销对象”点击无反应的问题；`focusTarget.test.ts` 覆盖字段、已撤销路由行、未来状态迁移。
 - **拓扑端口标注**：`Stage.tsx` 在每条链路两端按节点形状（主机/交换机矩形、路由器圆、VTEP 六边形）计算边界点，绘制端口小圆点与带接口名的胶囊标签（来自 `topology.nodes[].ifaces[].name`，如 `eth0`/`p1`）；链路 hover/高亮时端口同步高亮。端口层 `pointer-events:none`，不阻挡节点、链路和报文点击。
 - **引导头部对齐**：`.k-dialog-title` 的后置 margin/line-height 会覆盖普通类，改用 `.onboarding-head .onboarding-slide-title` 重置并 flex 居中，确保“引导”徽标与标题垂直居中。
@@ -65,7 +65,7 @@
 - `bun run dev` 使用 `bun --bun x vite`（本环境无全局 `bunx`，等价于 `bunx --bun vite`）。
 - 单文件 HTML 使用 `scripts/build-single.ts` + Vite 内联插件 fallback（需求 §15.1 允许），不是 `bun build --compile --target=browser`；产物 `dist-single/index.html`。
 - 按后续要求**不再生成 Bun 可执行程序**：已移除 `build:exe` 脚本、`server.ts`、`gen-assets.ts`、`src/generated/` 与 `hopwise` 二进制；目前只保留静态站点与单文件 HTML 两个出口。
-- `bun test`（当前 109 项）、`bun run validate`（0 errors/0 warnings）、`bun run build` / `build:single` 均已通过（不再生成 Bun 可执行程序）。
+- `bun test`（当前 113 项）、`bun run validate`（0 errors/0 warnings）、`bun run build` / `build:single` 均已通过（不再生成 Bun 可执行程序）。
 - 过长时间线（TCP 2MSL 240s、OSPF Dead 40s、MAC 老化 300s）保留协议真实默认值，不篡改；通过步骤跳转/拖动/倍速观察。
 
 ## 6. 评审问题修复记录
@@ -73,7 +73,7 @@
 - **IPv4 分片真实切分与重组**：按 MTU 截取真实 IPv4 载荷字节，首片携带 UDP 首部 + 开头数据，后续分片仅携带剩余数据（各片字段 `totalLen/bitLength/FCS` 一致）；目的主机按源/目的/标识/协议缓存并按偏移/MF 重组，收齐后只向上层交付一次 UDP；每个分片仅做一次 ARP 解析。
 - **性能与 seek**：`stateAt` 改为持久化 copy-on-write 增量折叠 + 按需 50 事件检查点，帧间仅构造浅层视图更新在途 `progress`；实测 stp/lacp 首次 217/322 ms → 约 16/10 ms，单次前进/后退约 0.06 ms，同 k 帧 0.00 ms。参数 Slider 用 `onChange` 预览 + `onChangeEnd` 才 rerun；rerun 保留播放时间/播放状态。
 - **载荷保留与 FCS/hex**：`Layer.payloadBytes` 随层保留并在 clone 中复制；`packetContentBytes`/Ethernet FCS/hex dump 覆盖完整载荷与嵌套层；校验和/转发改写后通过 `recomputeEthernetFcs` 重算 FCS。
-- **参数/故障下绑定稳健性**：`eventsForStep` 在破坏性故障导致目标事件不存在时回退到最后一个事件（不再落到 t=0）；校验器对每个 number min/max、select 每个选项、boolean true/false、每个故障单独运行并检查所有 step.bind 可解析；`arp.proxy` 关闭与 IPv4 TTL 超时产生明确的 `proto.decision`；正文支持 `[[param:id]]`/`[[mtu:link]]`/`[[fragmax:link]]` 动态取值（如 `fault.mtu400` 时 MTU=400、最大载荷=376）。
+- **参数/故障下绑定稳健性**：`eventsForStep` 在 `{strict:true}`（校验器使用）下目标事件缺失即返回空并由校验器报错，运行时讲解栏/时间轴仍保留未传 strict 的“回退到最后一个事件”兼容兜底；校验器对每个 number min/max、select 每个选项、boolean true/false、每个故障单独运行并检查所有可见 step.bind 可解析、顺序递增且变体至少有一个可见步骤；`arp.proxy` 关闭与 IPv4 TTL 超时产生明确的 `proto.decision`；正文支持 `[[param:id]]`/`[[mtu:link]]`/`[[fragmax:link]]` 动态取值（如 `fault.mtu400` 时 MTU=400、最大载荷=376）。
 - **状态/事件体积**：`state.packets` 保留在途包 + 最近 32 个包；字段静态双语元数据设为 non-enumerable（仍可直接访问，JSON 快照不重复）；事件 `data.packet` 改为 non-enumerable 引用 + `ev.packet` id（JSON 只留 id）；移除未使用的 `previousTimeline`。stp/lacp 终态 JSON 分别从约 1.46/2.82 MB 降至约 100/148 kB，events JSON 从约 3.18/5.77 MB 降至约 373/215 kB。
 - **低优先级细节**：README 场景总数/包体积/路由说明更新；`vite.config.ts` 设置 `chunkSizeWarningLimit: 600`（主包约 174 kB gzip / 537 kB raw）；全局快捷键忽略 `button/a/input/textarea/select/summary/contenteditable` 与修饰键，按钮上 Space 不再被播放拦截；移除 `validate.ts` 的 `ospf.neighbor` 特例并实现 `allScenarioRefs` 引用校验。
 - **事件小步骤导航**：同一时间戳存在多个事件时，旧 `prevEvent` 按时间计数会反复停在同组事件的一个下标导致左方向键回不去；现按当前 `currentEventId` 在事件数组中的实际位置前后移动，`←/→` 与时间轴按钮可逐个经过同时间戳事件并返回（`adjacentEvent` + 回归测试）。底部时间轴提供带文字的“← 上一事件 / 下一事件 →”按钮与 `事件 n / total` 计数，并在首尾事件禁用对应按钮。
@@ -85,5 +85,5 @@
   - OSPFv2 之前发送时 `stripMeta` 误删 `ospf.packetLen`，且 Hello 邻居列表未序列化；已按实际序列化字节计算 IPv4 totalLen/OSPF Packet Length/checksum，并在 Hello 载荷中写入 4 字节邻居 Router ID。OSPFv3 Hello 同样写入邻居 Router ID 并按实际字节计算长度/校验和。
   - FCS 统一：BGP/RIP/VXLAN 在构建后写入 TCP/UDP 校验和、IPv6 在写入 ICMPv6 校验和及逐跳改写 Hop Limit/MAC 后均调用 `recomputeEthernetFcs`；VXLAN 外层 UDP 校验和改为覆盖完整序列化 UDP 数据报（含内层帧与载荷）。
   - 修复 `makeEthFrame` 忽略外层 `payloadBytes` 以及 VLAN `taggedCopy`/`unitagCopy` 丢失 UDP 载荷的问题，保证 L2/VLAN 帧的 IPv4 totalLen、UDP length 与 FCS 一致。
-  - 全量 18 章 44 场景审计：Ethernet FCS、IPv4/IPv6/UDP/TCP/BGP/OSPF/OSPFv3 长度、IPv4/TCP/UDP/ICMP/ICMPv6/OSPF/OSPFv3 校验和、分片重组与 DF→ICMP 3/4 均无异常；`bun test` 109 项通过、`bun run validate` 0 errors/0 warnings。
-
+  - 全量 18 章 44 场景审计：Ethernet FCS、IPv4/IPv6/UDP/TCP/BGP/OSPF/OSPFv3 长度、IPv4/TCP/UDP/ICMP/ICMPv6/OSPF/OSPFv3 校验和、分片重组与 DF→ICMP 3/4 均无异常；`bun test` 113 项通过、`bun run validate` 0 errors/0 warnings。
+- **变体步骤编排与死引用修复**：变体校验新增可见步骤单调性与非空检查后，修复 31 处变体问题：对故障/参数下不适用步骤补 `when`（如 STP 非 RSTP/断链、LACP 故障、Ethernet 断链、IPv4 TTL=1/丢包、ICMP/ICMPv6/DHCP/TCP/BGP/VXLAN 故障），对缺事件步骤改用稳定的 `at` 绑定或改绑同刻存在的 `explain.marker`/决策事件（STP failover、LACP member-down、IPv4 LPM/分片、RIP、OSPFv3 DR 等），并补充故障专用兜底步骤（如 `tcp.retransmit`、`ospf.neighbor`、DHCP/TCP/BGP/VXLAN/ICMP/IPv4/IPv6 故障）；同时修正 `tcp.rst`、`dhcp.renew`、`lpm` 等默认绑定语义，移除 `tcp.retransmit` 中场景内不存在的 `[[field:udp.dstPort]]` 死引用，字段富文本校验改为要求该字段出现在当前场景时间线中。

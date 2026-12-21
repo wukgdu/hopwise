@@ -67,6 +67,7 @@ export const chapter: ChapterModule = {
         {
           id: 'dhcp.ack', title: L('DHCPACK 与地址生效', 'DHCPACK and address activation'),
           bind: { eventKind: 'explain.marker', occurrence: 2 },
+          when: { fault: 'fault.link.loss', active: false },
           body: {
             zh: '服务器返回 ACK（Type 5），客户端确认地址可用，配置接口地址/掩码/网关/DNS，并启动租期计时器（T1 = 租期/2 时续租，T2 = 租期×0.875 时重绑定；RFC 2131 §4.4.5 建议）。',
             en: 'The server returns ACK (Type 5); the client configures address/mask/gateway/DNS and starts lease timers (T1 = lease/2 for renewal, T2 = lease×0.875 for rebinding; recommended in RFC 2131 §4.4.5).',
@@ -75,8 +76,19 @@ export const chapter: ChapterModule = {
           drawer: 'tables',
         },
         {
+          id: 'dhcp.ack-lost', title: L('ACK 丢失：客户端未获得地址', 'ACK lost: client does not get an address'),
+          bind: { eventKind: 'net.drop', occurrence: 1 },
+          when: { fault: 'fault.link.loss', active: true },
+          body: {
+            zh: '链路丢包故障下，服务器发出的 DHCPACK 在 L-AD 上被丢弃（net.drop 原因 loss），PC-A 没收到 ACK，因此不会配置 10.0.0.50/255.255.255.0 或网关/DNS，后续续租发包也因无路由失败。',
+            en: 'Under link loss, the server\'s DHCPACK is dropped on L-AD (net.drop reason loss); PC-A receives no ACK and does not configure 10.0.0.50/255.255.255.0, gateway or DNS, and later renewal transmissions fail with no route.',
+          },
+          focus: [{ type: 'link', id: 'L-AD' }, { type: 'node', id: 'PC-A' }],
+          drawer: 'inspector',
+        },
+        {
           id: 'dhcp.renew', title: L('T1 续租', 'Renewal at T1'),
-          bind: { eventKind: 'proto.timer', occurrence: 1 },
+          bind: { eventKind: 'proto.timer', occurrence: 2 },
           body: {
             zh: 'T1 到期时客户端向原服务器单播 DHCPREQUEST 续租（ciaddr 已配置，不再需要 Discover/Offer），服务器以 ACK 延长租期。',
             en: 'At T1 the client unicasts DHCPREQUEST to its server to renew (ciaddr set, no Discover/Offer needed); the server extends the lease with ACK.',

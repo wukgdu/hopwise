@@ -97,6 +97,18 @@ export const chapter: ChapterModule = {
           focus: [{ type: 'row', table: 'ospf.neighbor', id: 'ospf.neighbor:R1:2.2.2.2' }, { type: 'state', machine: 'ospf.neighbor:R1:2.2.2.2', state: 'Full' }],
           drawer: 'tables',
         },
+        {
+          id: 'ospf.link-down', title: L('链路断开：无法形成 OSPF 邻接', 'Link down: OSPF adjacency cannot form'),
+          bind: { eventKind: 'net.link', occurrence: 1 },
+          when: { fault: 'fault.link.down', active: true },
+          body: {
+            zh: 'R1–R2 链路在场景开始即断开，双方无法交换 Hello；邻居表没有有效邻居，状态保持 Down，不会进入 Init/2-Way/ExStart/Exchange/Loading/Full，因此也没有 OSPF 报文传输。',
+            en: 'The R1–R2 link is down from the start, so the routers cannot exchange Hello packets; no valid neighbor appears in the neighbor table, state stays Down and never reaches Init/2-Way/ExStart/Exchange/Loading/Full, so no OSPF packets are transmitted.',
+          },
+          focus: [{ type: 'link', id: 'L12' }, { type: 'node', id: 'R1' }],
+          drawer: 'inspector',
+          notes: { zh: '出处：RFC 2328 §10.1（Hello 与邻居发现）；链路断开后的邻居状态机起点见 §10.3。', en: 'Sources: RFC 2328 §10.1 (Hello and neighbor discovery); neighbor state machine start on a down link in §10.3.' },
+        },
       ],
       rfcRefs: ['RFC 2328 §A.3.1', 'RFC 2328 §A.3.2', 'RFC 2328 §10.1', 'RFC 2328 §10.3'],
     }),

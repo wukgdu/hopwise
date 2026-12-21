@@ -24,4 +24,12 @@ describe('step visibility conditions', () => {
     expect(isStepVisible(ack, sc)).toBe(true);
     expect(isStepVisible(ack, sc, { faults: { 'fault.link.down': true } })).toBe(false);
   });
+
+  it('shows a fault-specific fallback step instead of leaving zero visible steps', async () => {
+    const sc = (await loadScenario('l4.tcp', 'tcp.retransmit'))!;
+    const fallback = sc.steps.find((s) => s.id === 'rto.link-down')!;
+    expect(isStepVisible(fallback, sc)).toBe(false);
+    const visible = sc.steps.filter((s) => isStepVisible(s, sc, { faults: { 'fault.link.down': true } })).map((s) => s.id);
+    expect(visible).toEqual(['rto.link-down']);
+  });
 });

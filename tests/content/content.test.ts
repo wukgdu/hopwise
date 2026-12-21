@@ -60,6 +60,33 @@ describe('content validation', () => {
     expect(issues.some((i) => i.level === 'error' && i.where.includes('lacp.mode=passive') && i.message.includes('bind does not resolve'))).toBe(true);
   });
 
+  it('variant validation rejects steps that do not advance monotonically in a parameter variant', async () => {
+    const sc = structuredClone((await loadScenario('l3.ipv4', 'ipv4.hop-by-hop'))!);
+    sc.id = 'variant-order-test';
+    for (const step of sc.steps) {
+      if (step.id === 'ipv4.first-hop' || step.id === 'ipv4.second-hop') delete step.when;
+    }
+    const issues = validateScenario(sc, { runFaults: true });
+    expect(issues.some((i) => i.level === 'error' && i.where.includes('ipv4.ttl=min') && i.message.includes('does not advance'))).toBe(true);
+  });
+
+  it('variant validation rejects a variant with zero visible explanation steps', async () => {
+    const sc = structuredClone((await loadScenario('l4.tcp', 'tcp.retransmit'))!);
+    sc.id = 'variant-empty-steps-test';
+    sc.steps = sc.steps.filter((step) => step.id !== 'rto.link-down');
+    const issues = validateScenario(sc, { runFaults: true });
+    expect(issues.some((i) => i.level === 'error' && i.where.includes('fault.fault.link.down') && i.message.includes('No visible explanation steps'))).toBe(true);
+  });
+
+  it('field markup references must exist in the scenario timeline', async () => {
+    const sc = structuredClone((await loadScenario('l4.tcp', 'tcp.retransmit'))!);
+    sc.id = 'dead-field-ref-test';
+    const step = sc.steps.find((s) => s.id === 'rto.loss')!;
+    step.body.zh += ' [[field:udp.dstPort]]';
+    const issues = validateScenario(sc);
+    expect(issues.some((i) => i.level === 'error' && i.where.includes('rto.loss') && i.message.includes('Unknown field: udp.dstPort'))).toBe(true);
+  });
+
   it('every scenario has bilingual localized strings, rfc citations and no placeholders', async () => {
     const chapters = await loadAllChapters();
     const bad = /TODO|待补充|\bxxx\b/i;

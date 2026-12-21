@@ -115,7 +115,7 @@ export const chapter: ChapterModule = {
       steps: [
         {
           id: 'v3dr.rules', title: L('选举规则：优先级 → Router ID', 'Rules: priority → Router ID'),
-          bind: { eventKind: 'proto.decision', occurrence: 4 },
+          bind: { eventKind: 'proto.decision', at: 320 },
           body: {
             zh: '广播链路上 DR/BDR 由 Hello 协商选举：接口优先级高者胜，优先级相同比较 Router ID 大者；优先级 0 不参选。OSPFv3 的 Hello 中用 Router ID 表示 DR/BDR（不再是接口 IP 地址），因此 R2（优先级 100）为 DR、R3（50）为 BDR、R1（1）不参选。',
             en: 'On a broadcast link DR/BDR is elected via Hello: highest interface priority wins, ties broken by highest Router ID; priority 0 is ineligible. OSPFv3 identifies DR/BDR in Hello by Router ID (not interface IP), so R2 (priority 100) is DR, R3 (50) is BDR and R1 (1) is not elected.',
@@ -126,7 +126,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'v3dr.nonpreempt', title: L('非抢占：更高优先级不替换 DR', 'Non-preemptive: higher priority does not replace DR'),
-          bind: { eventKind: 'proto.decision', occurrence: 5 },
+          bind: { eventKind: 'proto.decision', at: 500 },
           body: {
             zh: '随后把 R1 的优先级提高到 200（高于 R2 的 100）。由于广播链路上已存在可达的 DR，选举保持非抢占：R2 继续作为 DR，R3 保持 BDR，避免邻接关系震荡。',
             en: 'R1\'s priority is then raised to 200 (above R2\'s 100). Since an eligible DR already exists on the broadcast link, election stays non-preemptive: R2 remains DR and R3 remains BDR, avoiding adjacency churn.',

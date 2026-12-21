@@ -54,6 +54,7 @@ export const chapter: ChapterModule = {
         {
           id: 'echo.route', title: L('逐跳到达目的主机', 'Hop-by-hop to destination'),
           bind: { eventKind: 'net.rx', occurrence: 9 },
+          when: { param: 'ipv4.ttl', notEquals: 1 },
           body: {
             zh: 'Echo 请求经过 R1、R2 转发，TTL 每跳递减；到达 PC-B 时目的 IP 匹配本机接口。',
             en: 'The Echo Request is forwarded by R1 and R2 with TTL decremented per hop; at PC-B the destination IP matches a local interface.',
@@ -64,6 +65,7 @@ export const chapter: ChapterModule = {
         {
           id: 'echo.rep', title: L('Echo 应答（Type 0）', 'Echo Reply (Type 0)'),
           bind: { eventKind: 'app.send', occurrence: 8 },
+          when: { param: 'ipv4.ttl', notEquals: 1 },
           body: {
             zh: 'PC-B 生成 Echo Reply：[[field:icmp.type]]=0、Code=0，原样带回 Identifier/Sequence 与数据，源/目的 IP 对调。',
             en: 'PC-B generates an Echo Reply: [[field:icmp.type|Type]]=0, Code=0, echoing Identifier/Sequence and data, with source/destination IP swapped.',
@@ -74,12 +76,25 @@ export const chapter: ChapterModule = {
         {
           id: 'echo.recv', title: L('发起方收到 Echo 应答', 'Initiator receives Echo Reply'),
           bind: { eventKind: 'app.recv', occurrence: 8 },
+          when: { param: 'ipv4.ttl', notEquals: 1 },
           body: {
             zh: 'PC-A 收到 Type 0，凭 Identifier/Sequence 匹配到发出的请求，计算往返时间。第二次 ping（Sequence=2）重复同一过程。',
             en: 'PC-A receives Type 0, matches it by Identifier/Sequence and computes RTT. The second ping (Sequence=2) repeats the same exchange.',
           },
           focus: [{ type: 'node', id: 'PC-A' }, { type: 'field', id: 'icmp.type' }],
           drawer: 'inspector',
+        },
+        {
+          id: 'echo.ttl-expired', title: L('TTL=1：R1 返回超时', 'TTL=1: R1 returns Time Exceeded'),
+          bind: { eventKind: 'proto.decision', occurrence: 2 },
+          when: { param: 'ipv4.ttl', equals: 1 },
+          body: {
+            zh: '初始 [[field:ipv4.ttl]]=1 时，Echo Request 到 R1 后被减去 1 变为 0；R1 丢弃报文并回送 ICMP Time Exceeded（[[term:icmp.time-exceeded|Type 11]]，Code 0），PC-A 收不到 Echo Reply，ping 失败。',
+            en: 'With initial [[field:ipv4.ttl|TTL]]=1, the Echo Request reaches R1 where TTL is decremented to 0; R1 drops it and returns ICMP Time Exceeded ([[term:icmp.time-exceeded|Type 11]], Code 0), so PC-A gets no Echo Reply and ping fails.',
+          },
+          focus: [{ type: 'node', id: 'R1' }, { type: 'field', id: 'ipv4.ttl' }, { type: 'field', id: 'icmp.type' }],
+          drawer: 'inspector',
+          notes: { zh: '出处：RFC 792（Time Exceeded）；路由器 TTL 到期处理见 RFC 1812 §5.3.1。', en: 'Sources: RFC 792 (Time Exceeded); router TTL expiry handling in RFC 1812 §5.3.1.' },
         },
       ],
       rfcRefs: ['RFC 792', 'RFC 791 §3.1'],
@@ -115,6 +130,7 @@ export const chapter: ChapterModule = {
         {
           id: 'tr.probe2', title: L('TTL=2：R2 返回超时', 'TTL=2: R2 returns Time Exceeded'),
           bind: { eventKind: 'net.drop', occurrence: 2 },
+          when: { fault: 'fault.r2.down', active: false },
           body: {
             zh: 'TTL=2 的探测包经 R1 转发（TTL 1）、到 R2 减为 0 被丢弃，R2 发回 Type 11，从而暴露第二跳地址。',
             en: 'The TTL=2 probe is forwarded by R1 (TTL 1) and expires at R2 (TTL 0), which returns Type 11, revealing the second hop.',
@@ -125,11 +141,23 @@ export const chapter: ChapterModule = {
         {
           id: 'tr.dest', title: L('TTL 足够到达目的：Echo Reply', 'TTL large enough: Echo Reply'),
           bind: { eventKind: 'app.recv', occurrence: 10 },
+          when: { fault: 'fault.r2.down', active: false },
           body: {
             zh: '当 TTL 足够大时探测包到达 PC-B，PC-B 返回 Echo Reply（Type 0），traceroute 结束并得到整条路径。',
             en: 'When TTL is large enough the probe reaches PC-B, which returns Echo Reply (Type 0); traceroute finishes with the full path.',
           },
           focus: [{ type: 'node', id: 'PC-B' }, { type: 'field', id: 'icmp.type' }],
+          drawer: 'inspector',
+        },
+        {
+          id: 'tr.link-down', title: L('R1–R2 断开：后续探测在 R1 被丢弃', 'R1–R2 down: later probes dropped at R1'),
+          bind: { eventKind: 'net.drop', occurrence: 2 },
+          when: { fault: 'fault.r2.down', active: true },
+          body: {
+            zh: 'TTL=2 的探测包到达 R1 后需要从 R1–R2 链路转发，但该链路已断开，报文在 R1 出接口被丢弃（link-down），R2 不会返回 Time Exceeded；后续 TTL=3/4 探测同样被丢弃，traceroute 无法继续发现后面的跳。',
+            en: 'The TTL=2 probe reaches R1 but would need the R1–R2 link, which is down, so the packet is dropped at R1 egress (link-down) and R2 never returns Time Exceeded; later TTL=3/4 probes are dropped likewise, so traceroute cannot discover further hops.',
+          },
+          focus: [{ type: 'link', id: 'L2' }, { type: 'node', id: 'R1' }],
           drawer: 'inspector',
         },
       ],

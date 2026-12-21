@@ -72,6 +72,7 @@ export const chapter: ChapterModule = {
         {
           id: 'stp.alternate', title: L('替代端口阻塞环路', 'Alternate port blocks the loop'),
           bind: { eventKind: 'proto.decision', occurrence: 9 },
+          when: { fault: 'fault.l23.down', active: false },
           body: {
             zh: 'L23 两端中不是根端口的一端成为 Alternate 端口；RSTP 下状态为 Discarding（802.1D 为 Blocking），不转发用户帧，从而消除二层环路。',
             en: 'The end of L23 that is not a root port becomes an Alternate port; under RSTP its state is Discarding (Blocking in 802.1D), forwarding no user frames and thus breaking the L2 loop.',
@@ -93,6 +94,7 @@ export const chapter: ChapterModule = {
         {
           id: 'stp.rstp-converge', title: L('RSTP 快速收敛', 'RSTP fast convergence'),
           bind: { eventKind: 'proto.state', occurrence: 14 },
+          when: { param: 'stp.rstp', equals: true },
           body: {
             zh: '[[term:stp.rstp|RSTP]] 通过提议/同意机制让根端口和指定端口从 Discarding 经 Learning 到 Forwarding 快速迁移，不必等待两次 Forward Delay（各 15 秒）。',
             en: '[[term:stp.rstp|RSTP]] uses proposal/agreement so root/designated ports move from Discarding through Learning to Forwarding quickly, without waiting two Forward Delays (15 s each).',
@@ -102,7 +104,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'stp.failover', title: L('链路故障重新收敛', 'Reconvergence after link failure'),
-          bind: { eventKind: 'net.link', occurrence: 1 },
+          bind: { eventKind: 'explain.marker', at: 800 },
           body: {
             zh: 'L23 断开后重新计算拓扑：SW3–SW2 的直连链路消失，原 Alternate 端口或备份路径被重新评估，生成树重新收敛。',
             en: 'After L23 goes down the topology is recomputed: the direct SW3–SW2 link is gone and the former alternate/backup path is re-evaluated, reconverging the spanning tree.',

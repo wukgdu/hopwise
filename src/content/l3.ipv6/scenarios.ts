@@ -112,6 +112,7 @@ export const chapter: ChapterModule = {
         {
           id: 'slaac.ra', title: L('Router Advertisement（Type 134）', 'Router Advertisement (Type 134)'),
           bind: { eventKind: 'app.recv', occurrence: 2 },
+          when: { fault: 'fault.ra.drop', active: false },
           body: {
             zh: '路由器回复 RA（Type 134），携带 [[field:icmpv6.prefix]] 前缀与 A（自治配置）标志；主机据此用前缀 + 接口标识（EUI-64 或隐私扩展）组成地址。',
             en: 'The router replies with RA (Type 134) carrying [[field:icmpv6.prefix|Prefix]] and the A (autonomous) flag; the host combines the prefix with an interface identifier (EUI-64 or privacy extension).',
@@ -123,12 +124,25 @@ export const chapter: ChapterModule = {
         {
           id: 'slaac.addr', title: L('EUI-64 生成全局地址', 'EUI-64 forms global address'),
           bind: { eventKind: 'explain.marker', occurrence: 2 },
+          when: { fault: 'fault.ra.drop', active: false },
           body: {
             zh: 'EUI-64：把 MAC 中间插入 ff:fe 并翻转 U/L 位（首字节 bit1），得到 64 位接口标识，再与前缀拼成 /64 全局地址。本示例 PC-A 的 MAC 为 02:00:00:00:00:10。',
             en: 'EUI-64: insert ff:fe in the middle of the MAC and flip the U/L bit (bit 1 of first octet) to form a 64-bit interface ID, then prepend the /64 prefix. Here PC-A\'s MAC is 02:00:00:00:00:10.',
           },
           focus: [{ type: 'node', id: 'PC-A' }, { type: 'field', id: 'ipv6.src' }],
           drawer: 'inspector',
+        },
+        {
+          id: 'slaac.ra-lost', title: L('RA 丢失：无法生成全局地址', 'RA lost: no global address formed'),
+          bind: { eventKind: 'net.drop', occurrence: 1 },
+          when: { fault: 'fault.ra.drop', active: true },
+          body: {
+            zh: '链路注入 30% 丢包后，R1 回复的 RA 在 L-AR 上丢失；PC-A 没有收到携带前缀与 A 标志的 RA，因此不会执行 EUI-64 组合全局地址，接口也没有配置 IPv6 全局地址。',
+            en: 'With 30% loss injected on L-AR, R1\'s RA is dropped; PC-A never receives an RA carrying the prefix and A flag, so it does not form a global address via EUI-64 and the interface remains without an IPv6 global address.',
+          },
+          focus: [{ type: 'link', id: 'L-AR' }, { type: 'node', id: 'R1' }],
+          drawer: 'inspector',
+          notes: { zh: '出处：RFC 4861 §4.2（RA 可能丢失，主机可重发 RS）；RFC 4862 §5.5（SLAAC 地址配置）。', en: 'Sources: RFC 4861 §4.2 (RA loss; host may retry RS); RFC 4862 §5.5 (SLAAC address configuration).' },
         },
       ],
       rfcRefs: ['RFC 4861 §4.1', 'RFC 4861 §4.2', 'RFC 4862 §5', 'RFC 4291'],
@@ -173,6 +187,7 @@ export const chapter: ChapterModule = {
         {
           id: 'v6.fwd', title: L('R1 转发：Hop Limit 64 → 63', 'R1 forwards: Hop Limit 64 → 63'),
           bind: { eventKind: 'proto.decision', occurrence: 2 },
+          when: { param: 'ipv6.hopLimit', notEquals: 1 },
           body: {
             zh: 'R1 将 [[field:ipv6.hopLimit]] 从 64 减到 63 并查路由表转发到 2001:db8:2::20。IPv6 首部没有校验和，所以不需要像 IPv4 那样重新计算校验和；TTL 语义被 Hop Limit 取代。',
             en: 'R1 decrements [[field:ipv6.hopLimit|Hop Limit]] from 64 to 63 and routes toward 2001:db8:2::20. IPv6 has no header checksum, so unlike IPv4 nothing is recomputed; Hop Limit replaces TTL semantics.',
@@ -184,12 +199,25 @@ export const chapter: ChapterModule = {
         {
           id: 'v6.reply', title: L('目的主机回送 Echo Reply', 'Destination returns Echo Reply'),
           bind: { eventKind: 'app.send', occurrence: 8 },
+          when: { param: 'ipv6.hopLimit', notEquals: 1 },
           body: {
             zh: 'PC-B 收到 ICMPv6 Echo Request（Type 128），回送 Echo Reply（Type 129），经 R1 返回 PC-A。',
             en: 'PC-B receives ICMPv6 Echo Request (Type 128) and returns Echo Reply (Type 129) through R1 to PC-A.',
           },
           focus: [{ type: 'node', id: 'PC-B' }, { type: 'field', id: 'icmpv6.type' }],
           drawer: 'inspector',
+        },
+        {
+          id: 'v6.hop-expired', title: L('Hop Limit=1：R1 回送超时', 'Hop Limit=1: R1 returns Time Exceeded'),
+          bind: { eventKind: 'net.drop', occurrence: 1 },
+          when: { param: 'ipv6.hopLimit', equals: 1 },
+          body: {
+            zh: '初始 [[field:ipv6.hopLimit]]=1 时，R1 转发前把 Hop Limit 减为 0，丢弃报文并回送 ICMPv6 Time Exceeded（Type 3，Code 0）；PC-B 收不到 Echo Request，也不会回送 Echo Reply。',
+            en: 'With initial [[field:ipv6.hopLimit|Hop Limit]]=1, R1 decrements it to 0 before forwarding, drops the packet and returns ICMPv6 Time Exceeded (Type 3, Code 0); PC-B receives no Echo Request and sends no Echo Reply.',
+          },
+          focus: [{ type: 'node', id: 'R1' }, { type: 'field', id: 'ipv6.hopLimit' }, { type: 'field', id: 'icmpv6.type' }],
+          drawer: 'inspector',
+          notes: { zh: '出处：RFC 8200 §3（Hop Limit 逐跳减 1，为 0 丢弃）；RFC 4443 §3.3（Time Exceeded Type 3 Code 0）。', en: 'Sources: RFC 8200 §3 (Hop Limit decremented per hop, drop at 0); RFC 4443 §3.3 (Time Exceeded Type 3 Code 0).' },
         },
       ],
       rfcRefs: ['RFC 8200 §3', 'RFC 4443 §4.1', 'RFC 4443 §4.2', 'RFC 4861'],

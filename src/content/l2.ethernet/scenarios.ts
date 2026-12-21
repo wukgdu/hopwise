@@ -77,6 +77,7 @@ export const chapter: ChapterModule = {
         {
           id: 'eth.learn-dst', title: L('学习 PC-B 的源 MAC', 'Learn PC-B source MAC'),
           bind: { eventKind: 'table.insert', occurrence: 2 },
+          when: { fault: 'fault.link-b.down', active: false },
           body: {
             zh: 'PC-B 发出回程帧时，交换机从 p2 学习到 00:bb:00:00:00:02。现在 MAC 表中有两个动态表项，均来自数据帧源地址学习。',
             en: 'When PC-B sends a return frame, the switch learns 00:bb:00:00:00:02 on p2. The MAC table now has two dynamic entries, both learned from frame source addresses.',
@@ -87,6 +88,7 @@ export const chapter: ChapterModule = {
         {
           id: 'eth.known-unicast', title: L('命中 MAC 表：单播转发', 'MAC table hit: unicast forwarding'),
           bind: { eventKind: 'net.tx', occurrence: 5 },
+          when: { fault: 'fault.link-b.down', active: false },
           body: {
             zh: 'PC-B 发给 PC-A 的帧目的 MAC 已在表中且对应端口 p1。交换机只从 p1 转发，不再向 p3 泛洪，这就是查表命中后的单播转发。',
             en: 'PC-B\'s frame targets PC-A\'s MAC, which is present on p1. The switch forwards only out p1, not flooding to p3 — unicast forwarding after a table hit.',

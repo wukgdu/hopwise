@@ -125,6 +125,7 @@ export const chapter: ChapterModule = {
         {
           id: 'upd.adjin', title: L('写入 Adj-RIB-In', 'Install into Adj-RIB-In'),
           bind: { eventKind: 'table.insert', occurrence: 5 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: 'R2 收到 UPDATE，将路由写入该邻居的 Adj-RIB-In：前缀 203.0.113.0/24、对端 10.0.0.1、AS_PATH [65001]、LOCAL_PREF、MED、ORIGIN。',
             en: 'R2 receives UPDATE and installs the route into that peer\'s Adj-RIB-In: prefix 203.0.113.0/24, peer 10.0.0.1, AS_PATH [65001], LOCAL_PREF, MED, ORIGIN.',
@@ -135,12 +136,24 @@ export const chapter: ChapterModule = {
         {
           id: 'upd.locrib', title: L('Loc-RIB 安装最佳路由', 'Install best route in Loc-RIB'),
           bind: { eventKind: 'table.insert', occurrence: 6 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: 'R2 对候选路由运行选路（唯一候选直接胜出），把结果写入 Loc-RIB；之后 Phase 3 只会把 Loc-RIB 路由按策略导出到 Adj-RIB-Out。',
             en: 'R2 runs best-path on candidates (single candidate wins) and installs the result in Loc-RIB; Phase 3 then exports only Loc-RIB routes to Adj-RIB-Out per policy.',
           },
           focus: [{ type: 'row', table: 'bgp.locRib', id: 'bgp.locRib:R2:203.0.113.0/24' }, { type: 'node', id: 'R2' }],
           drawer: 'tables',
+        },
+        {
+          id: 'upd.link-down', title: L('链路断开：UPDATE 无法到达 R2', 'Link down: UPDATE cannot reach R2'),
+          bind: { eventKind: 'net.drop', at: 100 },
+          when: { fault: 'fault.link.down', active: true },
+          body: {
+            zh: 'R1–R2 链路在初始即断开，BGP OPEN/KEEPALIVE 均被丢弃，会话无法进入 Established；t=100 的 UPDATE 虽在 R1 本地生成，但立刻在链路被丢弃，R2 不会写入 Adj-RIB-In，也不会安装 Loc-RIB 或继续导出。',
+            en: 'The R1–R2 link is down from the start, so BGP OPEN/KEEPALIVE packets are dropped and the session never reaches Established; the t=100 UPDATE is built locally at R1 but immediately dropped on the link, so R2 never writes Adj-RIB-In, installs Loc-RIB or exports it.',
+          },
+          focus: [{ type: 'link', id: 'L12' }, { type: 'node', id: 'R1' }],
+          drawer: 'inspector',
         },
       ],
       rfcRefs: ['RFC 4271 §3.2', 'RFC 4271 §4.3', 'RFC 4271 §4.5', 'RFC 4271 §5.1'],
@@ -348,12 +361,25 @@ export const chapter: ChapterModule = {
         {
           id: 'rr.r4', title: L('R4 学习并安装路由', 'R4 learns and installs route'),
           bind: { eventKind: 'table.insert', occurrence: 14 },
+          when: { fault: 'fault.reflector.down', active: false },
           body: {
             zh: 'R4 收到反射的 UPDATE，识别 ORIGINATOR_ID/CLUSTER_LIST 并检查是否自身 BGP Identifier 在 ORIGINATOR_ID（防环），然后写入 Adj-RIB-In 与 Loc-RIB。',
             en: 'R4 receives the reflected UPDATE, processes ORIGINATOR_ID/CLUSTER_LIST, rejects it if its own BGP Identifier equals ORIGINATOR_ID (loop prevention), and installs Adj-RIB-In and Loc-RIB.',
           },
           focus: [{ type: 'row', table: 'bgp.adjRibIn', id: 'bgp.adjRibIn:R4:198.51.100.0/24:10.0.2.1' }, { type: 'row', table: 'bgp.locRib', id: 'bgp.locRib:R4:198.51.100.0/24' }],
           drawer: 'tables',
+        },
+        {
+          id: 'rr.r4-lost', title: L('R2–R4 断开：反射路由未送达', 'R2–R4 down: reflected route not delivered'),
+          bind: { eventKind: 'net.drop', at: 170 },
+          when: { fault: 'fault.reflector.down', active: true },
+          body: {
+            zh: 'R2 作为 RR 已从客户 R3 学到路由并生成带 ORIGINATOR_ID/CLUSTER_LIST 的反射 UPDATE，但 R2–R4 链路在初始即断开，反射报文在 R2 出接口被丢弃（link-down）；R4 不会收到 UPDATE，也不会写入 Adj-RIB-In/Loc-RIB。',
+            en: 'As the RR, R2 has learned the route from client R3 and built the reflected UPDATE with ORIGINATOR_ID/CLUSTER_LIST, but the R2–R4 link is down from the start, so the reflected packet is dropped at R2 egress (link-down); R4 receives no UPDATE and installs neither Adj-RIB-In nor Loc-RIB.',
+          },
+          focus: [{ type: 'link', id: 'L24' }, { type: 'node', id: 'R4' }],
+          drawer: 'inspector',
+          notes: { zh: '出处：RFC 4456（路由反射与 ORIGINATOR_ID/CLUSTER_LIST）；R4 未收到 UPDATE 时不会安装路由。', en: 'Source: RFC 4456 (route reflection and ORIGINATOR_ID/CLUSTER_LIST); R4 installs no route when the reflected UPDATE never arrives.' },
         },
       ],
       rfcRefs: ['RFC 4456', 'RFC 4271 §9.2', 'RFC 4271 §5.1'],

@@ -94,7 +94,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'lacp.member-down', title: L('成员链路退出', 'Member link leaves'),
-          bind: { eventKind: 'net.link', occurrence: 1 },
+          bind: { eventKind: 'explain.marker', at: 500 },
           body: {
             zh: 'L2 断开后对应端口 Detached。当前模式为 [[param:lacp.mode]]：若此前已成功聚合，剩余成员链路 L1 继续转发，业务不中断（前提是带宽足够）；若两端均为被动模式，链路本来未加入聚合，不存在活动成员。',
             en: 'When L2 fails its port becomes Detached. Current mode: [[param:lacp.mode]]: if aggregation succeeded earlier, remaining member L1 keeps forwarding as long as capacity suffices; when both ends are passive, the link never joined an aggregate and there is no active member.',

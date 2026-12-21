@@ -38,6 +38,7 @@ export const chapter: ChapterModule = {
         {
           id: 'vxlan.overhead', title: L('封装顺序与 50 字节开销', 'Encapsulation order and 50-byte overhead'),
           bind: { eventKind: 'app.send', occurrence: 3 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: '封装顺序（由外到内）：外层 Ethernet → 外层 IPv4 → UDP（目的 4789）→ VXLAN → 内层 Ethernet → 内层 IP。固定开销 = 外层 Eth 14 + 外层 IPv4 20 + UDP 8 + VXLAN 8 = 50 字节（不含外层 FCS）。',
             en: 'Encapsulation order (outer to inner): outer Ethernet → outer IPv4 → UDP (dst 4789) → VXLAN → inner Ethernet → inner IP. Fixed overhead = outer Eth 14 + outer IPv4 20 + UDP 8 + VXLAN 8 = 50 bytes (excluding outer FCS).',
@@ -49,6 +50,7 @@ export const chapter: ChapterModule = {
         {
           id: 'vxlan.header', title: L('VXLAN 8 字节头部', '8-byte VXLAN header'),
           bind: { eventKind: 'proto.decision', occurrence: 1 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: 'VXLAN 头部 8 字节：[[field:vxlan.flags]] 的 I 标志为 bit3（0x08）且有效 VNI 时必须为 1；[[field:vxlan.reserved1]] 24 位保留；[[field:vxlan.vni]] 24 位；[[field:vxlan.reserved2]] 8 位保留。外层 UDP 目的端口默认 [[field:udp.dstPort]]=4789（RFC 7348 §5 指出早期实现可能用其他端口，应可配置）。',
             en: 'VXLAN header is 8 bytes: [[field:vxlan.flags|Flags]] I bit is bit 3 (0x08) and MUST be 1 for a valid VNI; [[field:vxlan.reserved1|Reserved]] 24 bits; [[field:vxlan.vni|VNI]] 24 bits; [[field:vxlan.reserved2|Reserved]] 8 bits. Outer UDP destination port defaults to [[field:udp.dstPort|4789]] (RFC 7348 §5 notes early implementations used other ports and it SHOULD be configurable).',
@@ -69,8 +71,20 @@ export const chapter: ChapterModule = {
           drawer: 'inspector',
         },
         {
+          id: 'vxlan.link-down', title: L('Underlay 断开：封装与解封装无法完成', 'Underlay down: encapsulation/decapsulation cannot complete'),
+          bind: { eventKind: 'net.drop', occurrence: 1 },
+          when: { fault: 'fault.link.down', active: true },
+          body: {
+            zh: 'VTEP1–VTEP2 的 underlay 链路 L12 在初始即断开，ARP 解析请求直接被丢弃（link-down）；外层 Eth/IP/UDP/VXLAN 帧无法送达对端 VTEP2，因此没有真正的封装报文、解封装与数据平面学习，但本地泛洪与 MTU 检查仍会给出相应决策。',
+            en: 'The VTEP1–VTEP2 underlay link L12 is down from the start, so ARP resolution requests are dropped immediately (link-down); outer Eth/IP/UDP/VXLAN frames cannot reach VTEP2, so there is no real encapsulated packet, decapsulation or data-plane learning, though local flooding and MTU checks still produce their decisions.',
+          },
+          focus: [{ type: 'link', id: 'L12' }, { type: 'node', id: 'VTEP1' }],
+          drawer: 'inspector',
+        },
+        {
           id: 'vxlan.learn', title: L('数据平面学习', 'Data-plane learning'),
           bind: { eventKind: 'proto.decision', occurrence: 2 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: '远端 VTEP2 收到封装帧后检查 VNI，并学习“内层源 MAC → 外层源 VTEP IP”（[[term:vxlan.vtep|VTEP]] 表），同时源 VTEP1 在本地 MAC 表记录内层源 MAC。下一次通信若目的 MAC 已知即可单播封装，否则需要泛洪。',
             en: 'On receiving the encapsulated frame, VTEP2 validates the VNI and learns "inner source MAC → outer source VTEP IP" in its [[term:vxlan.vtep|VTEP]] table; VTEP1 records the inner source MAC locally. Later traffic to a known MAC can be unicast-encapsulated; otherwise flooding is needed.',
@@ -91,7 +105,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'vxlan.mtu', title: L('MTU 超限：VTEP 不分片', 'MTU exceeded: VTEP does not fragment'),
-          bind: { eventKind: 'proto.decision', occurrence: 6 },
+          bind: { eventKind: 'proto.decision', at: 700 },
           body: {
             zh: '内层帧 1500B + 封装开销 50B = 1550B > 路径 MTU 1500B。RFC 7348 §4.3 要求 VTEP 不得分片 VXLAN 包：该帧被丢弃；中间路由器可能分片，目的 VTEP 可静默丢弃分片（也可用路径 MTU 发现避免）。',
             en: 'Inner frame 1500 B + overhead 50 B = 1550 B exceeds path MTU 1500 B. RFC 7348 §4.3 requires VTEPs MUST NOT fragment VXLAN packets: the frame is dropped; intermediate routers may fragment, and the destination VTEP MAY silently discard fragments (PMTUD avoids this).',

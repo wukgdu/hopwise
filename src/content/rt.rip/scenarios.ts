@@ -80,7 +80,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'rip.timers', title: L('RIP 定时器：30 / 180 / 120 秒', 'RIP timers: 30 / 180 / 120 s'),
-          bind: { eventKind: 'proto.timer', occurrence: 4 },
+          bind: { eventKind: 'proto.timer', at: 400 },
           body: {
             zh: 'RIP 有三个定时器：每 30 秒发送一次完整 Response（为避免同步可加 0–5 秒抖动）；路由 180 秒未更新则超时进入删除流程；删除后以 metric=16 保留 120 秒（垃圾回收）再彻底移除。',
             en: 'RIP has three timers: every 30 s send a full Response (with 0–5 s jitter to avoid synchronization); a route times out after 180 s without update and enters deletion; it is retained with metric=16 for 120 s (garbage collection) before removal.',
@@ -156,7 +156,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'ripv2.classless', title: L('无类前缀 /23 与下一跳', 'Classless /23 prefix and next hop'),
-          bind: { eventKind: 'proto.decision', occurrence: 1 },
+          bind: { eventKind: 'proto.decision', at: 20 },
           body: {
             zh: 'R2 收到 10.10.0.0/23（Subnet Mask 255.255.254.0），metric+1 后安装为 metric=2，下一跳为 10.0.0.1；R2 再向 R3 通告 metric=2，R3 安装 metric=3，下一跳 10.0.1.1。RIP [[term:rip.metric|度量]] 仍为跳数，但 RIPv2 通过 Subnet Mask 支持 VLSM/CIDR 无类前缀（10.10.0.0 是 A 类网络，RIPv1 无法表达 /23）。',
             en: 'R2 receives 10.10.0.0/23 (Subnet Mask 255.255.254.0), adds 1 hop and installs metric=2 via 10.0.0.1; R2 advertises metric=2 to R3, which installs metric=3 via 10.0.1.1. RIP [[term:rip.metric|metric]] is still hop count, but RIPv2 Subnet Mask enables VLSM/CIDR classless prefixes (10.10.0.0 is class A; RIPv1 cannot express /23).',
@@ -167,7 +167,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'ripv2.poison', title: L('水平分割与毒化反转', 'Split horizon and poison reverse'),
-          bind: { eventKind: 'proto.decision', occurrence: 3 },
+          bind: { eventKind: 'proto.decision', at: 400 },
           body: {
             zh: 'R2 从 R1 学到 10.10.0.0/23；向学来路由的接口 R1 方向回告时，[[term:rip.split-horizon|水平分割]]可抑制该路由，[[term:rip.poison-reverse|毒化反转]]则显式通告 metric=16（infinity）以加速坏路由清除、避免计数到无穷。',
             en: 'R2 learned 10.10.0.0/23 from R1; when advertising back toward R1 on the interface it was learned from, [[term:rip.split-horizon|split horizon]] omits the route, while [[term:rip.poison-reverse|poison reverse]] advertises metric=16 (infinity) to speed bad-route removal and prevent counting to infinity.',
@@ -178,7 +178,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'ripv2.auth', title: L('RIPv2 简单密码认证（选项说明）', 'RIPv2 simple-password auth (note)'),
-          bind: { eventKind: 'app.send', occurrence: 3 },
+          bind: { eventKind: 'app.send', at: 400 },
           body: {
             zh: 'RIPv2 认证占用第一个路由条目：[[field:rip.entry.afi]]=0xFFFF，Authentication Type=2 表示明文简单口令，后 16 字节为口令（不足 16 字节右补 0）。含认证条目时最多可再带 24 条路由。',
             en: 'RIPv2 authentication occupies the first route entry: [[field:rip.entry.afi|AFI]]=0xFFFF, Authentication Type=2 for simple plain-text password, followed by 16 octets of password (null-padded on the right). With an authentication entry at most 24 routes remain.',

@@ -305,7 +305,7 @@ export function validateScenario(scenario: Scenario, opts: { runFaults?: boolean
         } else if (kind === 'mtu' || kind === 'fragmax') {
           if (!linkIds.has(ref)) issues.push({ level: 'error', where: w, message: `Unknown link MTU token: ${ref}` });
         } else if (kind === 'field') {
-          if (!facts.fields.has(ref) && !allFieldIds().has(ref)) issues.push({ level: 'error', where: w, message: `Unknown field: ${ref}` });
+          if (!facts.fields.has(ref)) issues.push({ level: 'error', where: w, message: `Unknown field: ${ref}` });
         } else if (kind === 'row') {
           if (![...facts.rowKeys].some((k) => k.endsWith(`|${ref}`))) issues.push({ level: 'error', where: w, message: `Unresolved row reference: ${ref}` });
         } else if (kind === 'state') {
@@ -349,11 +349,31 @@ export function validateScenario(scenario: Scenario, opts: { runFaults?: boolean
           return;
         }
         const variantCtx = { params: simOpts?.params ?? {}, faults: simOpts?.faultOverrides ?? {} };
+        const variantOrder = new Map(tl2.events.map((e, i) => [e.id, i]));
+        let prevVisibleIdx = -1;
+        let prevVisibleId = '';
+        let visibleCount = 0;
         for (const step of scenario.steps) {
           if (!isStepVisible(step, scenario, variantCtx)) continue;
-          if (!eventsForStep(tl2, step.bind, { strict: true })) {
+          visibleCount++;
+          const ev = eventsForStep(tl2, step.bind, { strict: true });
+          if (!ev) {
             issues.push({ level: 'error', where: `${variantWhere}.step.${step.id}`, message: `bind does not resolve under variant: ${JSON.stringify(step.bind)}` });
+            continue;
           }
+          const idx = variantOrder.get(ev.id) ?? -1;
+          if (idx <= prevVisibleIdx) {
+            issues.push({
+              level: 'error',
+              where: `${variantWhere}.step.${step.id}`,
+              message: `Step does not advance the timeline under variant past ${prevVisibleId || 'start'} (event index ${idx} <= ${prevVisibleIdx})`,
+            });
+          }
+          prevVisibleIdx = idx;
+          prevVisibleId = step.id;
+        }
+        if (visibleCount === 0) {
+          issues.push({ level: 'error', where: variantWhere, message: 'No visible explanation steps under variant' });
         }
       } catch (e: any) {
         issues.push({ level: 'error', where: variantWhere, message: `Simulation threw: ${e?.message ?? e}` });
@@ -383,12 +403,6 @@ export function validateScenario(scenario: Scenario, opts: { runFaults?: boolean
 function hasMachineState(facts: ReturnType<typeof collectTimelineFacts>, machine: string, state: string): boolean {
   const set = facts.machines.get(machine);
   return !!set && set.has(state);
-}
-
-function allFieldIds(): Set<string> {
-  const s = new Set<string>();
-  for (const def of Object.values(packetDefs)) for (const f of def.fields) s.add(f.id);
-  return s;
 }
 
 function validateFocusRef(ref: FocusRef, scenario: Scenario, facts: ReturnType<typeof collectTimelineFacts>, where: string, issues: ValidationIssue[]): void {
@@ -455,7 +469,7 @@ export function allScenarioRefs(scenarios: Scenario[], tls: Map<string, Timeline
           const kind = m[1];
           const ref = m[2].trim();
           if (kind === 'term' && !glossaryMap.has(ref)) issues.push({ level: 'error', where: w, message: `Unknown term: ${ref}` });
-          if (kind === 'field' && !facts.fields.has(ref) && !allFieldIds().has(ref)) issues.push({ level: 'error', where: w, message: `Unknown field: ${ref}` });
+          if (kind === 'field' && !facts.fields.has(ref)) issues.push({ level: 'error', where: w, message: `Unknown field: ${ref}` });
           if (kind === 'row' && ![...facts.rowKeys].some((k) => k.endsWith(`|${ref}`))) issues.push({ level: 'error', where: w, message: `Unresolved row reference: ${ref}` });
           if (kind === 'packet' && !facts.packets.has(ref)) issues.push({ level: 'error', where: w, message: `Unknown packet: ${ref}` });
           if (kind === 'node' && !sc.topology.nodes.some((n) => n.id === ref)) issues.push({ level: 'error', where: w, message: `Unknown node: ${ref}` });

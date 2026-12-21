@@ -61,6 +61,7 @@ export const chapter: ChapterModule = {
         {
           id: 'tcp.ack', title: L('ACK：连接建立', 'ACK: connection established'),
           bind: { eventKind: 'proto.state', occurrence: 4 },
+          when: { fault: 'fault.link.loss', active: false },
           body: {
             zh: 'PC-A 发送 ACK=1（seq=1001、ack=5001）进入 ESTABLISHED；PC-B 收到后也从 SYN_RCVD → ESTABLISHED。连接表记录四元组、状态、序号和窗口。',
             en: 'PC-A sends ACK=1 (seq=1001, ack=5001) and enters ESTABLISHED; on receipt PC-B also moves SYN_RCVD → ESTABLISHED. The connection table records the 4-tuple, state, sequence numbers and window.',
@@ -71,12 +72,24 @@ export const chapter: ChapterModule = {
         {
           id: 'tcp.data', title: L('数据传输与累积确认', 'Data transfer and cumulative ACK'),
           bind: { eventKind: 'app.recv', occurrence: 7 },
+          when: { fault: 'fault.link.loss', active: false },
           body: {
             zh: '客户端发送 100 字节数据段（PSH+ACK），服务端回复 ACK：ack = seq + 长度（累积确认）。两个数据段后客户端 cwnd 随 ACK 增长。',
             en: 'The client sends a 100-byte data segment (PSH+ACK); the server replies ACK with ack = seq + length (cumulative acknowledgment). After two segments the client cwnd grows with ACKs.',
           },
           focus: [{ type: 'field', id: 'tcp.psh' }, { type: 'field', id: 'tcp.seq' }, { type: 'field', id: 'tcp.ackNum' }, { type: 'row', table: 'tcp.conn', id: 'tcp.conn:PC-B:80:10.0.0.1:40000' }],
           drawer: 'tables',
+        },
+        {
+          id: 'tcp.synack-loss', title: L('SYN/ACK 丢失：握手未完成', 'SYN/ACK lost: handshake incomplete'),
+          bind: { eventKind: 'net.drop', occurrence: 1 },
+          when: { fault: 'fault.link.loss', active: true },
+          body: {
+            zh: '链路丢包故障下，PC-B 回送的 SYN/ACK 在 L-AB 上被丢弃（net.drop 原因 loss）。PC-A 收不到 SYN/ACK，不会发送 ACK 进入 ESTABLISHED，连接无法建立，后续数据段也不会传输。',
+            en: 'Under link loss, PC-B\'s SYN/ACK is dropped on L-AB (net.drop reason loss). PC-A receives no SYN/ACK and never sends the ACK or enters ESTABLISHED, so the connection is not established and no data is transferred.',
+          },
+          focus: [{ type: 'link', id: 'L-AB' }, { type: 'node', id: 'PC-B' }],
+          drawer: 'inspector',
         },
       ],
       rfcRefs: ['RFC 9293 §3.1', 'RFC 9293 §3.3.2', 'RFC 9293 §3.7.1', 'RFC 7323 §2.2', 'RFC 2018 §2'],
@@ -179,8 +192,8 @@ export const chapter: ChapterModule = {
           bind: { eventKind: 'net.drop', occurrence: 1 },
           when: { fault: 'fault.link.down', active: false },
           body: {
-            zh: '该数据段在途中丢失（[[field:udp.dstPort]] 无意义，此处关注 TCP 段；丢弃事件记录原因 loss），服务端未收到因此不会发送 ACK。',
-            en: 'The segment is lost in transit ([[field:udp.dstPort]] is irrelevant here; focus on TCP; net.drop records reason loss). The server receives nothing and sends no ACK.',
+            zh: '该 TCP 数据段在途中丢失，丢弃事件记录原因 loss；服务端未收到因此不会发送 ACK。',
+            en: 'The TCP data segment is lost in transit and the drop event records reason loss; the server receives nothing and sends no ACK.',
           },
           focus: [{ type: 'link', id: 'L-AB' }, { type: 'field', id: 'tcp.ackNum' }],
           drawer: 'inspector',
@@ -206,6 +219,17 @@ export const chapter: ChapterModule = {
             en: 'The server receives the retransmitted segment and replies ACK with ack=1101 acknowledging all 100 bytes; the client stops the timer and advances its window.',
           },
           focus: [{ type: 'node', id: 'PC-B' }, { type: 'field', id: 'tcp.ackNum' }],
+          drawer: 'inspector',
+        },
+        {
+          id: 'rto.link-down', title: L('链路断开：握手与数据均无法发送', 'Link down: handshake and data cannot be sent'),
+          bind: { eventKind: 'net.drop', occurrence: 1 },
+          when: { fault: 'fault.link.down', active: true },
+          body: {
+            zh: 'L-AB 在场景开始即断开（fault.link.down），连 ARP 请求也在本地被丢弃，三次握手无法开始；因此不会进入数据发送阶段，也不会启动 RTO 重传定时器。恢复链路后可观察 RTO 重传与 ACK。',
+            en: 'L-AB is down from the start (fault.link.down), so even the ARP request is dropped locally and the three-way handshake cannot begin; the data-transfer phase never starts and no RTO retransmission timer runs. Restore the link to observe RTO retransmission and ACK.',
+          },
+          focus: [{ type: 'link', id: 'L-AB' }, { type: 'node', id: 'PC-A' }],
           drawer: 'inspector',
         },
       ],
@@ -293,7 +317,8 @@ export const chapter: ChapterModule = {
       steps: [
         {
           id: 'rst.send', title: L('发送 RST', 'Send RST'),
-          bind: { eventKind: 'proto.state', occurrence: 5 },
+          bind: { eventKind: 'proto.state', occurrence: 6 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: '客户端发送 RST=1 的段，本地状态从 ESTABLISHED 直接变为 CLOSED，丢弃未发送数据与定时器。',
             en: 'The client sends a segment with RST=1; local state goes ESTABLISHED → CLOSED immediately, discarding unsent data and timers.',
@@ -303,13 +328,25 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'rst.recv', title: L('对端收到 RST 后关闭', 'Peer closes on RST'),
-          bind: { eventKind: 'proto.state', occurrence: 6 },
+          bind: { eventKind: 'proto.state', occurrence: 7 },
+          when: { fault: 'fault.link.down', active: false },
           body: {
             zh: '服务端收到 RST 后也立即进入 CLOSED，不发送 ACK，也不经历 FIN_WAIT/CLOSE_WAIT。',
             en: 'The server receives RST and also moves immediately to CLOSED; it sends no ACK and does not traverse FIN_WAIT/CLOSE_WAIT.',
           },
           focus: [{ type: 'node', id: 'PC-B' }, { type: 'state', machine: 'tcp.conn', state: 'CLOSED' }],
           drawer: 'fsm',
+        },
+        {
+          id: 'rst.link-down', title: L('链路断开：RST 无法送达对端', 'Link down: RST cannot reach the peer'),
+          bind: { eventKind: 'proto.state', at: 200 },
+          when: { fault: 'fault.link.down', active: true },
+          body: {
+            zh: 'L-AB 在场景开始即断开，三次握手没有完成；200ms 时应用注入 RST，客户端本地连接直接异常终止并进入 CLOSED，但 RST 报文无法发到 PC-B，对端不会经历“收到 RST 后关闭”。',
+            en: 'L-AB is down from the start, so the handshake never completes; at 200 ms the application injects RST and the client connection aborts locally to CLOSED, but the RST cannot reach PC-B, so the peer never goes through "close on receiving RST".',
+          },
+          focus: [{ type: 'link', id: 'L-AB' }, { type: 'node', id: 'PC-A' }],
+          drawer: 'inspector',
         },
       ],
       rfcRefs: ['RFC 9293 §3.1', 'RFC 9293 §3.3.2'],
