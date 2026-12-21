@@ -404,13 +404,14 @@ export default function Stage() {
                     if (didDrag) return;
                     userSelectNode(n.id);
                     setHighlight({ type: 'node', id: n.id });
+                    setDrawerTab('tables');
+                    setDrawerCollapsed(false);
                     const tables = stateNode()?.tables ?? {};
-                    if (n.kind === 'switch' || Object.keys(tables).length > 0) {
-                      setDrawerTab('tables');
-                      setDrawerCollapsed(false);
-                      const first = Object.keys(tables)[0];
-                      if (first) userSelectTable(first as any);
-                    }
+                    const kinds = Object.keys(tables);
+                    const evKind = currentEvent()?.node === n.id ? currentEvent()?.table?.kind : undefined;
+                    const first = (evKind && kinds.includes(evKind) ? evKind : kinds[0]);
+                    if (first) userSelectTable(first as any);
+                    else setSelectedTableKind(undefined);
                   }}
                 >
                   <Show when={n.kind === 'host'}>

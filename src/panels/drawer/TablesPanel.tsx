@@ -38,7 +38,7 @@ export default function TablesPanel() {
     const node = effectiveNode();
     const ev = currentEvent();
     if (selectedTableKind()) return selectedTableKind()!;
-    if (ev?.table?.kind) return ev.table.kind;
+    if (ev?.table?.kind && ev.node === effectiveNodeId()) return ev.table.kind;
     const kinds = node ? Object.keys(node.tables) as TableKind[] : [];
     return kinds[0] ?? 'route';
   });
@@ -152,8 +152,9 @@ export default function TablesPanel() {
         </Show>
       </div>
       <div class="table-wrap">
-        <Show when={displayRows().length > 0} fallback={<div class="stage-empty">{t('emptyTable')}</div>}>
-          <table class="data-table">
+        <Show when={effectiveNode() && Object.keys(effectiveNode()!.tables).length > 0} fallback={<div class="stage-empty">{t('noTable')}</div>}>
+          <Show when={displayRows().length > 0} fallback={<div class="stage-empty">{t('emptyTable')}</div>}>
+            <table class="data-table">
             <thead>
               <tr>
                 <For each={columns()}>{(c) => <th>{pick(c.name)}</th>}</For>
@@ -186,8 +187,9 @@ export default function TablesPanel() {
                   </>
                 )}
               </For>
-            </tbody>
-          </table>
+              </tbody>
+            </table>
+          </Show>
         </Show>
       </div>
     </div>
