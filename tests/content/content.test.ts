@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { loadAllChapters, loadScenario } from '../../src/content/catalog.ts';
 import { runScenario } from '../../src/engine/sim.ts';
+import { eventsForStep, stateAt } from '../../src/engine/timeline.ts';
 import { validateAll } from '../../scripts/validate-content.ts';
 import { LOSS_SEED_SET, validateGlossary, validateProtocolDefinitions, validateScenario } from '../../src/engine/validate.ts';
 import { glossary } from '../../src/i18n/glossary.ts';
@@ -136,6 +137,25 @@ describe('content validation', () => {
     hidden.steps.find((step) => step.id === 'udp.loss')!.when = { fault: 'fault.link.loss', active: false };
     issues = validateScenario(hidden, { runFaults: true });
     expect(issues.some((i) => i.level === 'error' && i.message.includes('Active loss fault has no visible explanation step'))).toBe(true);
+  });
+
+  it('UDP explanation steps anchor on UDP packet events with focus fields present', async () => {
+    const sc = structuredClone((await loadScenario('l4.udp', 'udp.ports-checksum'))!);
+    const stepIds = ['udp.header', 'udp.checksum', 'udp.demux', 'udp.ip-frag'];
+    for (const opts of [{}, { faultOverrides: { 'fault.link.loss': true } }]) {
+      const tl = runScenario(sc, opts);
+      for (const id of stepIds) {
+        const step = sc.steps.find((s) => s.id === id)!;
+        const ev = eventsForStep(tl, step.bind, { strict: true });
+        expect(ev, id).toBeTruthy();
+        const st = stateAt(tl, ev!.t);
+        for (const focus of step.focus) {
+          if (focus.type !== 'field') continue;
+          const present = Object.values(st.packets).some((pkt) => pkt.layers.some((layer) => layer.fields.some((field) => field.id === focus.id)));
+          expect(present, `${id}.${focus.id}@${ev!.t}`).toBe(true);
+        }
+      }
+    }
   });
 
   it('field markup references must exist in the scenario timeline', async () => {

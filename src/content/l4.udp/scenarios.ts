@@ -33,27 +33,6 @@ export const chapter: ChapterModule = {
       ],
       steps: [
         {
-          id: 'udp.header', title: L('UDP 首部 8 字节', '8-byte UDP header'),
-          bind: { eventKind: 'app.send', occurrence: 1 },
-          body: {
-            zh: 'UDP 首部仅 8 字节：[[field:udp.srcPort]]、[[field:udp.dstPort]]、[[field:udp.length]]（首部+数据总字节数，最小 8）和 [[field:udp.checksum]]。它不提供连接、确认、重传或拥塞控制。',
-            en: 'The UDP header is only 8 bytes: [[field:udp.srcPort|Source Port]], [[field:udp.dstPort|Destination Port]], [[field:udp.length|Length]] (header + data, minimum 8) and [[field:udp.checksum|Checksum]]. It provides no connection, acknowledgment, retransmission or congestion control.',
-          },
-          focus: [{ type: 'node', id: 'PC-A' }, { type: 'field', id: 'udp.srcPort' }, { type: 'field', id: 'udp.dstPort' }, { type: 'field', id: 'udp.length' }],
-          drawer: 'inspector',
-          notes: { zh: '出处：RFC 768（User Datagram Protocol）。长度字段最小值为 8。', en: 'Source: RFC 768 (User Datagram Protocol). The length field minimum is 8.' },
-        },
-        {
-          id: 'udp.checksum', title: L('伪首部校验和', 'Pseudo-header checksum'),
-          bind: { eventKind: 'net.tx', occurrence: 1 },
-          body: {
-            zh: 'UDP 校验和覆盖 IPv4 伪首部（源 IP、目的 IP、0、协议 17、UDP 长度）、UDP 首部与数据。发送方计算结果为 0 时按 RFC 768 发送全 1（0xFFFF）；接收端看到 0 表示未计算校验和。',
-            en: 'The UDP checksum covers the IPv4 pseudo-header (src IP, dst IP, 0, protocol 17, UDP length), UDP header and data. If the computed value is zero, RFC 768 requires transmitting all ones (0xFFFF); a received zero means no checksum was generated.',
-          },
-          focus: [{ type: 'field', id: 'udp.checksum' }, { type: 'link', id: 'L-AB' }],
-          drawer: 'inspector',
-        },
-        {
           id: 'udp.loss', title: L('链路丢包：首个 ARP 请求被丢弃', 'Link loss: first ARP request dropped'),
           bind: { eventKind: 'net.drop', occurrence: 1 },
           when: { fault: 'fault.link.loss', active: true },
@@ -66,8 +45,29 @@ export const chapter: ChapterModule = {
           notes: { zh: '出处：RFC 826（ARP 报文格式；未规定重传定时器）、RFC 768（UDP 不提供重传）。', en: 'Sources: RFC 826 (ARP packet format; no retransmission timer specified), RFC 768 (UDP provides no retransmission).' },
         },
         {
+          id: 'udp.header', title: L('UDP 首部 8 字节', '8-byte UDP header'),
+          bind: { eventKind: 'net.rx', occurrence: 3 },
+          body: {
+            zh: 'UDP 首部仅 8 字节：[[field:udp.srcPort]]、[[field:udp.dstPort]]、[[field:udp.length]]（首部+数据总字节数，最小 8）和 [[field:udp.checksum]]。它不提供连接、确认、重传或拥塞控制。',
+            en: 'The UDP header is only 8 bytes: [[field:udp.srcPort|Source Port]], [[field:udp.dstPort|Destination Port]], [[field:udp.length|Length]] (header + data, minimum 8) and [[field:udp.checksum|Checksum]]. It provides no connection, acknowledgment, retransmission or congestion control.',
+          },
+          focus: [{ type: 'node', id: 'PC-A' }, { type: 'field', id: 'udp.srcPort' }, { type: 'field', id: 'udp.dstPort' }, { type: 'field', id: 'udp.length' }],
+          drawer: 'inspector',
+          notes: { zh: '出处：RFC 768（User Datagram Protocol）。长度字段最小值为 8。', en: 'Source: RFC 768 (User Datagram Protocol). The length field minimum is 8.' },
+        },
+        {
+          id: 'udp.checksum', title: L('伪首部校验和', 'Pseudo-header checksum'),
+          bind: { eventKind: 'app.recv', occurrence: 3 },
+          body: {
+            zh: 'UDP 校验和覆盖 IPv4 伪首部（源 IP、目的 IP、0、协议 17、UDP 长度）、UDP 首部与数据。发送方计算结果为 0 时按 RFC 768 发送全 1（0xFFFF）；接收端看到 0 表示未计算校验和。',
+            en: 'The UDP checksum covers the IPv4 pseudo-header (src IP, dst IP, 0, protocol 17, UDP length), UDP header and data. If the computed value is zero, RFC 768 requires transmitting all ones (0xFFFF); a received zero means no checksum was generated.',
+          },
+          focus: [{ type: 'field', id: 'udp.checksum' }, { type: 'link', id: 'L-AB' }],
+          drawer: 'inspector',
+        },
+        {
           id: 'udp.demux', title: L('按目的端口分用', 'Demultiplex by destination port'),
-          bind: { eventKind: 'app.recv', occurrence: 1 },
+          bind: { eventKind: 'net.rx', occurrence: 4 },
           body: {
             zh: '目的主机根据 IPv4 Protocol=17 交给 UDP，再按 [[field:udp.dstPort]] 分用给对应应用（如 53 为 DNS，161 为 SNMP）。同一端口可被多个进程通过地址/端口复用共享。',
             en: 'The destination host uses IPv4 Protocol=17 to reach UDP, then demultiplexes by [[field:udp.dstPort|destination port]] to the application (e.g., 53 DNS, 161 SNMP). A port can be shared via address/port multiplexing.',
@@ -77,7 +77,7 @@ export const chapter: ChapterModule = {
         },
         {
           id: 'udp.ip-frag', title: L('分片由 IP 层承担', 'Fragmentation delegated to IP'),
-          bind: { eventKind: 'app.recv', occurrence: 2 },
+          bind: { eventKind: 'app.recv', occurrence: 4 },
           body: {
             zh: 'UDP 自身没有分片机制；超过路径 MTU 的 UDP 数据报由 IPv4 分片（见 IPv4 章节）或由应用选择合适报文大小。',
             en: 'UDP has no fragmentation mechanism of its own; oversized UDP datagrams are fragmented by IPv4 (see the IPv4 chapter) or the application chooses an appropriate message size.',
