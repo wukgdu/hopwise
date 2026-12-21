@@ -54,7 +54,7 @@ export const chapter: ChapterModule = {
         {
           id: 'echo.route', title: L('逐跳到达目的主机', 'Hop-by-hop to destination'),
           bind: { eventKind: 'net.rx', occurrence: 9 },
-          when: { param: 'ipv4.ttl', notEquals: 1 },
+          when: { param: 'ipv4.ttl', notEquals: 1, fault: 'fault.drop', active: false },
           body: {
             zh: 'Echo 请求经过 R1、R2 转发，TTL 每跳递减；到达 PC-B 时目的 IP 匹配本机接口。',
             en: 'The Echo Request is forwarded by R1 and R2 with TTL decremented per hop; at PC-B the destination IP matches a local interface.',
@@ -65,7 +65,7 @@ export const chapter: ChapterModule = {
         {
           id: 'echo.rep', title: L('Echo 应答（Type 0）', 'Echo Reply (Type 0)'),
           bind: { eventKind: 'app.send', occurrence: 8 },
-          when: { param: 'ipv4.ttl', notEquals: 1 },
+          when: { param: 'ipv4.ttl', notEquals: 1, fault: 'fault.drop', active: false },
           body: {
             zh: 'PC-B 生成 Echo Reply：[[field:icmp.type]]=0、Code=0，原样带回 Identifier/Sequence 与数据，源/目的 IP 对调。',
             en: 'PC-B generates an Echo Reply: [[field:icmp.type|Type]]=0, Code=0, echoing Identifier/Sequence and data, with source/destination IP swapped.',
@@ -76,7 +76,7 @@ export const chapter: ChapterModule = {
         {
           id: 'echo.recv', title: L('发起方收到 Echo 应答', 'Initiator receives Echo Reply'),
           bind: { eventKind: 'app.recv', occurrence: 8 },
-          when: { param: 'ipv4.ttl', notEquals: 1 },
+          when: { param: 'ipv4.ttl', notEquals: 1, fault: 'fault.drop', active: false },
           body: {
             zh: 'PC-A 收到 Type 0，凭 Identifier/Sequence 匹配到发出的请求，计算往返时间。第二次 ping（Sequence=2）重复同一过程。',
             en: 'PC-A receives Type 0, matches it by Identifier/Sequence and computes RTT. The second ping (Sequence=2) repeats the same exchange.',
@@ -95,6 +95,17 @@ export const chapter: ChapterModule = {
           focus: [{ type: 'node', id: 'R1' }, { type: 'field', id: 'ipv4.ttl' }, { type: 'field', id: 'icmp.type' }],
           drawer: 'inspector',
           notes: { zh: '出处：RFC 792（Time Exceeded）；路由器 TTL 到期处理见 RFC 1812 §5.3.1。', en: 'Sources: RFC 792 (Time Exceeded); router TTL expiry handling in RFC 1812 §5.3.1.' },
+        },
+        {
+          id: 'echo.loss', title: L('链路丢包：Echo 请求或应答丢失', 'Link loss: Echo Request or Reply dropped'),
+          bind: { eventKind: 'net.drop', occurrence: 1 },
+          when: { param: 'ipv4.ttl', notEquals: 1, fault: 'fault.drop', active: true },
+          body: {
+            zh: 'L2 注入 20% 丢包后，Echo Request 或 Echo Reply 可能被丢弃（net.drop 原因 loss）；无论哪一跳丢失，PC-A 都收不到对应的 Echo Reply，ping 表现为无应答。若 TTL=1，报文在 R1 已超时，不会进入 L2 丢包路径。',
+            en: 'With 20% loss on L2, the Echo Request or Echo Reply may be dropped (net.drop reason loss); whichever hop loses it, PC-A receives no matching Echo Reply and ping shows no reply. With TTL=1 the packet already expires at R1 and never enters the L2 loss path.',
+          },
+          focus: [{ type: 'link', id: 'L2' }, { type: 'node', id: 'R2' }, { type: 'field', id: 'icmp.type' }],
+          drawer: 'inspector',
         },
       ],
       rfcRefs: ['RFC 792', 'RFC 791 §3.1'],

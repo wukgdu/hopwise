@@ -177,7 +177,7 @@ export const chapter: ChapterModule = {
         {
           id: 'lpm.match16', title: L('目的 10.1.5.9：命中 /16', 'Destination 10.1.5.9: /16 wins'),
           bind: { eventKind: 'proto.decision', at: 520 },
-          when: { param: 'ipv4.ttl', notEquals: 1 },
+          when: { param: 'ipv4.ttl', notEquals: 1, fault: 'fault.pc-a.route', active: false },
           body: {
             zh: '10.1.5.9 不匹配 /24，最长匹配变为 10.1.0.0/16，下一跳 10.0.0.3。',
             en: '10.1.5.9 does not match /24, so the longest match becomes 10.1.0.0/16 via 10.0.0.3.',
@@ -188,7 +188,7 @@ export const chapter: ChapterModule = {
         {
           id: 'lpm.match8', title: L('目的 10.9.9.9：命中 /8', 'Destination 10.9.9.9: /8 wins'),
           bind: { eventKind: 'proto.decision', at: 1020 },
-          when: { param: 'ipv4.ttl', notEquals: 1 },
+          when: { param: 'ipv4.ttl', notEquals: 1, fault: 'fault.pc-a.route', active: false },
           body: {
             zh: '10.9.9.9 只匹配 /8（10.0.0.0/8）与默认路由，因此命中 10.0.0.0/8，下一跳 10.0.0.4。',
             en: '10.9.9.9 matches only /8 (10.0.0.0/8) and the default route, so 10.0.0.0/8 wins via 10.0.0.4.',
@@ -199,7 +199,7 @@ export const chapter: ChapterModule = {
         {
           id: 'lpm.default', title: L('目的 8.8.8.8：命中默认路由', 'Destination 8.8.8.8: default route wins'),
           bind: { eventKind: 'proto.decision', at: 1520 },
-          when: { param: 'ipv4.ttl', notEquals: 1 },
+          when: { param: 'ipv4.ttl', notEquals: 1, fault: 'fault.pc-a.route', active: false },
           body: {
             zh: '8.8.8.8 不匹配任何更具体前缀，最后命中 0.0.0.0/0，下一跳 10.0.0.5。',
             en: '8.8.8.8 matches no more-specific prefix and falls back to 0.0.0.0/0 via 10.0.0.5.',
@@ -210,12 +210,23 @@ export const chapter: ChapterModule = {
         {
           id: 'lpm.ttl-expired', title: L('TTL=1：在 R1 超时，无法到达下一跳', 'TTL=1: expires at R1 before next hop'),
           bind: { eventKind: 'proto.decision', at: 60 },
-          when: { param: 'ipv4.ttl', equals: 1 },
+          when: { param: 'ipv4.ttl', equals: 1, fault: 'fault.pc-a.route', active: false },
           body: {
             zh: '初始 [[field:ipv4.ttl]]=1 时，R1 在转发前把 TTL 递减到 0 并丢弃报文，回送 ICMP Time Exceeded；因此所有探测都停在 R1，无法到达各路由的下一跳，本变体展示的是 TTL 超时处理而不是最长前缀匹配结果。',
             en: 'With initial [[field:ipv4.ttl|TTL]]=1, R1 decrements TTL to 0 before forwarding, drops the packet and returns ICMP Time Exceeded; all probes stop at R1 before reaching any next hop, so this variant illustrates TTL expiry rather than the longest-prefix results.',
           },
           focus: [{ type: 'node', id: 'R1' }, { type: 'field', id: 'ipv4.ttl' }, { type: 'field', id: 'icmp.type' }],
+          drawer: 'inspector',
+        },
+        {
+          id: 'lpm.loss', title: L('接入链路丢包：探测可能在到达 R1 前丢失', 'Access-link loss: probes may drop before R1'),
+          bind: { eventKind: 'net.drop', occurrence: 1 },
+          when: { fault: 'fault.pc-a.route', active: true },
+          body: {
+            zh: 'L-A 注入 30% 丢包后，探测包可能在 PC-A 到 S1 的接入链路就被丢弃（net.drop 原因 loss）；被丢弃的探测不会到达 R1，因此不会产生前缀匹配或 TTL 超时事件。无论 TTL 初值如何，丢包故障下都先可能出现这种提前丢失。',
+            en: 'With 30% loss on L-A, a probe may be dropped on the PC-A to S1 access link (net.drop reason loss); a dropped probe never reaches R1, so it produces neither a prefix-match nor a TTL-expiry event. Regardless of the initial TTL, this early loss can occur under the loss fault.',
+          },
+          focus: [{ type: 'link', id: 'L-A' }, { type: 'node', id: 'PC-A' }],
           drawer: 'inspector',
         },
       ],

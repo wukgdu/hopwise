@@ -40,6 +40,7 @@ export const chapter: ChapterModule = {
         {
           id: 'tcp.syn', title: L('SYN：客户端发起连接', 'SYN: client opens connection'),
           bind: { eventKind: 'app.send', occurrence: 3 },
+          when: { fault: 'fault.link.loss', active: false },
           body: {
             zh: 'PC-A 主动打开：状态 CLOSED → SYN_SENT，发送 SYN=1、seq=1000 的段，通告 [[field:tcp.window]] 与选项 MSS/Window Scale/SACK。注意 RFC 9293 首部 Reserved 为 4 位，控制位依次 CWR/ECE/URG/ACK/PSH/RST/SYN/FIN。',
             en: 'PC-A opens actively: CLOSED → SYN_SENT, sends SYN=1 with seq=1000, advertising [[field:tcp.window|Window]] and MSS/Window Scale/SACK options. In RFC 9293 the header Reserved field is 4 bits and control bits are CWR/ECE/URG/ACK/PSH/RST/SYN/FIN.',
@@ -51,6 +52,7 @@ export const chapter: ChapterModule = {
         {
           id: 'tcp.synack', title: L('SYN/ACK：服务端确认并同步', 'SYN/ACK: server acknowledges and synchronizes'),
           bind: { eventKind: 'app.send', occurrence: 4 },
+          when: { fault: 'fault.link.loss', active: false },
           body: {
             zh: 'PC-B 从 LISTEN → SYN_RCVD，回送 SYN=1、ACK=1：seq=5000（服务端 ISN）、ack=1001（客户端 seq+1，SYN 消耗一个序号）。',
             en: 'PC-B moves LISTEN → SYN_RCVD and replies SYN=1, ACK=1 with seq=5000 (server ISN) and ack=1001 (client seq+1; SYN consumes one sequence number).',
@@ -81,12 +83,12 @@ export const chapter: ChapterModule = {
           drawer: 'tables',
         },
         {
-          id: 'tcp.synack-loss', title: L('SYN/ACK 丢失：握手未完成', 'SYN/ACK lost: handshake incomplete'),
+          id: 'tcp.synack-loss', title: L('链路丢包：握手报文丢失，连接未建立', 'Link loss: handshake packet dropped; connection not established'),
           bind: { eventKind: 'net.drop', occurrence: 1 },
           when: { fault: 'fault.link.loss', active: true },
           body: {
-            zh: '链路丢包故障下，PC-B 回送的 SYN/ACK 在 L-AB 上被丢弃（net.drop 原因 loss）。PC-A 收不到 SYN/ACK，不会发送 ACK 进入 ESTABLISHED，连接无法建立，后续数据段也不会传输。',
-            en: 'Under link loss, PC-B\'s SYN/ACK is dropped on L-AB (net.drop reason loss). PC-A receives no SYN/ACK and never sends the ACK or enters ESTABLISHED, so the connection is not established and no data is transferred.',
+            zh: 'L-AB 注入 20% 丢包后，握手阶段的 SYN、SYN/ACK 或 ACK 可能被丢弃（net.drop 原因 loss）：任一报文丢失都会使连接停留在半开/未建立状态，PC-A 无法进入 ESTABLISHED，后续数据段也不会传输。',
+            en: 'With 20% loss on L-AB, a handshake SYN, SYN/ACK or ACK may be dropped (net.drop reason loss): losing any of them leaves the connection half-open or unestablished, so PC-A never enters ESTABLISHED and no data segment is transferred.',
           },
           focus: [{ type: 'link', id: 'L-AB' }, { type: 'node', id: 'PC-B' }],
           drawer: 'inspector',

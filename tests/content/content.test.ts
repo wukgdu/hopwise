@@ -2,7 +2,8 @@ import { describe, expect, it } from 'bun:test';
 import { loadAllChapters, loadScenario } from '../../src/content/catalog.ts';
 import { runScenario } from '../../src/engine/sim.ts';
 import { validateAll } from '../../scripts/validate-content.ts';
-import { validateGlossary, validateProtocolDefinitions, validateScenario } from '../../src/engine/validate.ts';
+import { GUARANTEED_LOSS_SEED, validateGlossary, validateProtocolDefinitions, validateScenario } from '../../src/engine/validate.ts';
+import { createRng } from '../../src/engine/rng.ts';
 import { glossary } from '../../src/i18n/glossary.ts';
 import type { ChapterId, Scenario } from '../../src/engine/types.ts';
 
@@ -76,6 +77,25 @@ describe('content validation', () => {
     sc.steps = sc.steps.filter((step) => step.id !== 'rto.link-down');
     const issues = validateScenario(sc, { runFaults: true });
     expect(issues.some((i) => i.level === 'error' && i.where.includes('fault.fault.link.down') && i.message.includes('No visible explanation steps'))).toBe(true);
+  });
+
+  it('combination validation catches a parameter extreme paired with all faults', async () => {
+    const sc = structuredClone((await loadScenario('l3.ipv4', 'ipv4.lpm'))!);
+    sc.id = 'combo-variant-order-test';
+    const ttlExpired = sc.steps.find((step) => step.id === 'lpm.ttl-expired')!;
+    delete ttlExpired.when!.fault;
+    delete ttlExpired.when!.active;
+    const issues = validateScenario(sc, { runFaults: true });
+    expect(issues.some((i) => i.level === 'error' && i.where.includes('combo.param.ipv4.ttl=min+allFaults') && i.message.includes('bind does not resolve'))).toBe(true);
+  });
+
+  it('loss fault variants are also re-run with the guaranteed-loss seed', async () => {
+    expect(createRng(GUARANTEED_LOSS_SEED).next()).toBeLessThan(0.2);
+    const sc = structuredClone((await loadScenario('l4.tcp', 'tcp.handshake-data'))!);
+    sc.id = 'loss-seed-variant-test';
+    for (const id of ['tcp.syn', 'tcp.synack']) delete sc.steps.find((step) => step.id === id)!.when;
+    const issues = validateScenario(sc, { runFaults: true });
+    expect(issues.some((i) => i.level === 'error' && i.where.includes('@lossSeed=') && i.message.includes('does not advance'))).toBe(true);
   });
 
   it('field markup references must exist in the scenario timeline', async () => {

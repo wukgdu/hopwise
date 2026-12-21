@@ -59,6 +59,7 @@ export const chapter: ChapterModule = {
         {
           id: 'arp.learn', title: L('接收方先学习发送方', 'Receiver learns sender first'),
           bind: { eventKind: 'table.insert', occurrence: 1 },
+          when: { fault: 'fault.link.loss', active: false },
           body: {
             zh: '收到 ARP 后，主机先把 [[field:arp.spa]] → [[field:arp.sha]] 写入 [[term:arp.cache|ARP 缓存]]（“合并”步骤先于查看操作码），然后检查 OPER=1 且 TPA 是自己，于是准备应答。',
             en: 'On receiving ARP, the host first merges [[field:arp.spa|SPA]] → [[field:arp.sha|SHA]] into its [[term:arp.cache|ARP cache]] (merging precedes opcode handling), then sees OPER=1 and TPA is local, so it replies.',
@@ -69,6 +70,7 @@ export const chapter: ChapterModule = {
         {
           id: 'arp.reply', title: L('单播 ARP 应答', 'Unicast ARP reply'),
           bind: { eventKind: 'app.recv', occurrence: 1 },
+          when: { fault: 'fault.link.loss', active: false },
           body: {
             zh: 'PC-B 发送应答：[[field:arp.oper]]=2，[[field:arp.sha]]=PC-B 的 MAC，[[field:arp.spa]]=10.0.0.2，目标为 PC-A 的 MAC/IP。应答以单播以太网帧发回。',
             en: 'PC-B replies with [[field:arp.oper|OPER]]=2, [[field:arp.sha|SHA]]=PC-B\'s MAC, [[field:arp.spa|SPA]]=10.0.0.2, targeting PC-A\'s MAC/IP. The reply is a unicast Ethernet frame.',
@@ -79,12 +81,24 @@ export const chapter: ChapterModule = {
         {
           id: 'arp.cache-hit', title: L('ARP 缓存命中', 'ARP cache hit'),
           bind: { eventKind: 'proto.decision', occurrence: 1 },
+          when: { fault: 'fault.link.loss', active: false },
           body: {
             zh: '再次访问同一目标时，PC-A 的 [[term:arp.cache|ARP 缓存]] 直接命中 10.0.0.2 → 00:bb:00:00:00:02，不必再发广播请求。',
             en: 'On the next lookup, PC-A\'s [[term:arp.cache|ARP cache]] hits 10.0.0.2 → 00:bb:00:00:00:02 directly; no new broadcast is needed.',
           },
           focus: [{ type: 'row', table: 'arp', id: 'arp:PC-A:10.0.0.2' }, { type: 'node', id: 'PC-A' }],
           drawer: 'tables',
+        },
+        {
+          id: 'arp.loss', title: L('链路丢包：ARP 请求或应答丢失', 'Link loss: ARP request or reply dropped'),
+          bind: { eventKind: 'net.drop', occurrence: 1 },
+          when: { fault: 'fault.link.loss', active: true },
+          body: {
+            zh: '链路 L-AB 注入 50% 丢包后，ARP 请求或应答可能在链路上被丢弃（net.drop 原因 loss）：若请求丢失，目标主机收不到请求也不会学习发送方；若应答丢失，发起方收不到应答、ARP 缓存不会写入该表项。',
+            en: 'With 50% loss on L-AB, the ARP request or reply may be dropped (net.drop reason loss): if the request is lost the target receives nothing and does not learn the sender; if the reply is lost the initiator gets no answer and does not install the cache entry.',
+          },
+          focus: [{ type: 'link', id: 'L-AB' }, { type: 'node', id: 'PC-A' }],
+          drawer: 'inspector',
         },
         {
           id: 'arp.age', title: L('ARP 缓存老化', 'ARP cache aging'),

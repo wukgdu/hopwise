@@ -5,6 +5,9 @@ import { eventsForStep, stateAt, type TimelineWithInitial } from './timeline.ts'
 import { isStepVisible } from './stepCondition.ts';
 import { glossaryMap } from '../i18n/glossary.ts';
 
+/** Deterministic seed whose first PRNG draw is below all scenario loss probabilities (>= 0.2). */
+export const GUARANTEED_LOSS_SEED = 35;
+
 export interface ValidationIssue {
   level: 'error' | 'warning';
   where: string;
@@ -339,9 +342,10 @@ export function validateScenario(scenario: Scenario, opts: { runFaults?: boolean
   const raw = JSON.stringify(scenario);
   const placeholder = /\bTODO\b|待补充|\bxxx\b/i.exec(raw);
   if (placeholder) issues.push({ level: 'error', where, message: `Placeholder found: ${placeholder[0]}` });
-  // parameter / fault variants: every extreme, option and fault must keep all step binds resolvable
+  // parameter / fault / combination variants: every extreme, option, fault and key
+  // multi-variable combination must keep visible step binds resolvable and strictly ordered.
   if (opts.runFaults) {
-    const checkVariant = (variantWhere: string, simOpts: Parameters<typeof runScenario>[1]) => {
+    const runVariant = (variantWhere: string, simOpts: Parameters<typeof runScenario>[1]) => {
       try {
         const tl2 = runScenario(scenario, simOpts);
         if (tl2.events.length === 0) {
@@ -379,22 +383,59 @@ export function validateScenario(scenario: Scenario, opts: { runFaults?: boolean
         issues.push({ level: 'error', where: variantWhere, message: `Simulation threw: ${e?.message ?? e}` });
       }
     };
+    const checkVariant = (variantWhere: string, simOpts: Parameters<typeof runScenario>[1]) => {
+      runVariant(variantWhere, simOpts);
+      const hasActiveLoss = scenario.faults.some((f) => f.kind === 'loss' && simOpts?.faultOverrides?.[f.id]);
+      if (hasActiveLoss) {
+        // Seed whose first mulberry32 draw is below every loss probability used by
+        // scenarios (>=0.2), so the first packet on a lossy link is guaranteed to drop.
+        runVariant(`${variantWhere}@lossSeed=${GUARANTEED_LOSS_SEED}`, { ...simOpts, seed: GUARANTEED_LOSS_SEED });
+      }
+    };
+
+    const paramVariants: Array<{ label: string; params: Record<string, number | string | boolean> }> = [];
     for (const p of scenario.params) {
       if (p.kind === 'number') {
-        if (p.min !== undefined) checkVariant(`${where}.param.${p.id}=min`, { params: { [p.id]: p.min } });
-        if (p.max !== undefined) checkVariant(`${where}.param.${p.id}=max`, { params: { [p.id]: p.max } });
+        if (p.min !== undefined) paramVariants.push({ label: `param.${p.id}=min`, params: { [p.id]: p.min } });
+        if (p.max !== undefined) paramVariants.push({ label: `param.${p.id}=max`, params: { [p.id]: p.max } });
       } else if (p.kind === 'select') {
-        for (const o of p.options ?? []) checkVariant(`${where}.param.${p.id}=${o.value}`, { params: { [p.id]: o.value } });
+        for (const o of p.options ?? []) paramVariants.push({ label: `param.${p.id}=${o.value}`, params: { [p.id]: o.value } });
       } else if (p.kind === 'boolean') {
-        checkVariant(`${where}.param.${p.id}=true`, { params: { [p.id]: true } });
-        checkVariant(`${where}.param.${p.id}=false`, { params: { [p.id]: false } });
-      }
-      if (p.kind !== 'number' && p.kind !== 'select' && p.kind !== 'boolean') {
-        checkVariant(`${where}.param.${p.id}`, { params: { [p.id]: p.default } });
+        paramVariants.push({ label: `param.${p.id}=true`, params: { [p.id]: true } });
+        paramVariants.push({ label: `param.${p.id}=false`, params: { [p.id]: false } });
+      } else {
+        paramVariants.push({ label: `param.${p.id}`, params: { [p.id]: p.default } });
       }
     }
+    for (const pv of paramVariants) checkVariant(`${where}.${pv.label}`, { params: pv.params });
     for (const f of scenario.faults) {
       checkVariant(`${where}.fault.${f.id}`, { faultOverrides: { [f.id]: true } });
+    }
+
+    if (scenario.faults.length > 0) {
+      const allFaults = Object.fromEntries(scenario.faults.map((f) => [f.id, true]));
+      // All faults active alone, each parameter extreme x all faults, and all
+      // parameters together at their lower/upper extremes x all faults.
+      checkVariant(`${where}.combo.allFaults`, { faultOverrides: allFaults });
+      for (const pv of paramVariants) {
+        checkVariant(`${where}.combo.${pv.label}+allFaults`, { params: pv.params, faultOverrides: allFaults });
+      }
+      if (scenario.params.length > 0) {
+        const allExtremeParams = (mode: 'min' | 'max') => {
+          const params: Record<string, number | string | boolean> = {};
+          for (const p of scenario.params) {
+            if (p.kind === 'number') params[p.id] = mode === 'min' ? (p.min ?? p.default) : (p.max ?? p.default);
+            else if (p.kind === 'select') {
+              const opts = p.options ?? [];
+              params[p.id] = mode === 'min' ? (opts[0]?.value ?? p.default) : (opts[opts.length - 1]?.value ?? p.default);
+            } else if (p.kind === 'boolean') params[p.id] = mode === 'max';
+            else params[p.id] = p.default;
+          }
+          return params;
+        };
+        checkVariant(`${where}.combo.allParamsMin+allFaults`, { params: allExtremeParams('min'), faultOverrides: allFaults });
+        checkVariant(`${where}.combo.allParamsMax+allFaults`, { params: allExtremeParams('max'), faultOverrides: allFaults });
+      }
     }
   }
   return issues;

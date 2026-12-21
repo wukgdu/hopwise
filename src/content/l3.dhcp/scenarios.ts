@@ -47,6 +47,7 @@ export const chapter: ChapterModule = {
         {
           id: 'dhcp.offer', title: L('DHCPOFFER', 'DHCPOFFER'),
           bind: { eventKind: 'app.recv', occurrence: 4 },
+          when: { fault: 'fault.link.loss', active: false },
           body: {
             zh: '服务器回复 OFFER（Type 2）：[[field:dhcp.yiaddr]] 提供地址，op=2（BOOTREPLY），并携带选项 54 服务器标识、51 租期、1 子网掩码、3 网关、6 DNS。',
             en: 'The server returns OFFER (Type 2): [[field:dhcp.yiaddr|yiaddr]] offers the address, op=2 (BOOTREPLY), with options 54 server ID, 51 lease time, 1 subnet mask, 3 router, 6 DNS.',
@@ -57,6 +58,7 @@ export const chapter: ChapterModule = {
         {
           id: 'dhcp.request', title: L('DHCPREQUEST', 'DHCPREQUEST'),
           bind: { eventKind: 'app.send', occurrence: 3 },
+          when: { fault: 'fault.link.loss', active: false },
           body: {
             zh: '客户端广播 REQUEST（Type 3），用选项 50 请求该地址、选项 54 指明所选服务器；广播让其他服务器知道其 Offer 未被选中。',
             en: 'The client broadcasts REQUEST (Type 3) with option 50 requested IP and option 54 selected server; broadcasting tells other servers their offers were not selected.',
@@ -76,12 +78,12 @@ export const chapter: ChapterModule = {
           drawer: 'tables',
         },
         {
-          id: 'dhcp.ack-lost', title: L('ACK 丢失：客户端未获得地址', 'ACK lost: client does not get an address'),
+          id: 'dhcp.loss', title: L('链路丢包：DORA 报文丢失，地址获取失败', 'Link loss: DORA message dropped; address not acquired'),
           bind: { eventKind: 'net.drop', occurrence: 1 },
           when: { fault: 'fault.link.loss', active: true },
           body: {
-            zh: '链路丢包故障下，服务器发出的 DHCPACK 在 L-AD 上被丢弃（net.drop 原因 loss），PC-A 没收到 ACK，因此不会配置 10.0.0.50/255.255.255.0 或网关/DNS，后续续租发包也因无路由失败。',
-            en: 'Under link loss, the server\'s DHCPACK is dropped on L-AD (net.drop reason loss); PC-A receives no ACK and does not configure 10.0.0.50/255.255.255.0, gateway or DNS, and later renewal transmissions fail with no route.',
+            zh: 'L-AD 注入 20% 丢包后，DISCOVER/OFFER/REQUEST/ACK 或续租请求都可能在链路上被丢弃（net.drop 原因 loss）：任一 DORA 报文丢失都会使地址获取失败或停留在半途；若 ACK 丢失，PC-A 不会配置 10.0.0.50/255.255.255.0 与网关/DNS，后续续租发包也因无路由失败。',
+            en: 'With 20% loss on L-AD, DISCOVER/OFFER/REQUEST/ACK or a renewal request may be dropped (net.drop reason loss): losing any DORA message prevents address acquisition or leaves it incomplete; if the ACK is lost, PC-A never configures 10.0.0.50/255.255.255.0, gateway or DNS, and later renewal transmissions fail with no route.',
           },
           focus: [{ type: 'link', id: 'L-AD' }, { type: 'node', id: 'PC-A' }],
           drawer: 'inspector',

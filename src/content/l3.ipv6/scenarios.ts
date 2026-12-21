@@ -55,6 +55,7 @@ export const chapter: ChapterModule = {
         {
           id: 'nd.na', title: L('Neighbor Advertisement（Type 136）', 'Neighbor Advertisement (Type 136)'),
           bind: { eventKind: 'net.rx', occurrence: 2 },
+          when: { fault: 'fault.link.loss', active: false },
           body: {
             zh: 'PC-B 发现目标是自己的地址，学习 PC-A 的地址映射，并单播回送 NA（Type 136）。NA 的 [[field:icmpv6.ndFlags]] 含 Solicited/Override 位（R 位表示路由器）。',
             en: 'PC-B sees the target is its own address, learns PC-A\'s mapping, and unicasts an NA (Type 136). [[field:icmpv6.ndFlags|Flags]] carry Solicited/Override (R bit marks a router).',
@@ -66,12 +67,24 @@ export const chapter: ChapterModule = {
         {
           id: 'nd.cache', title: L('写入邻居缓存', 'Install neighbor cache'),
           bind: { eventKind: 'table.insert', occurrence: 2 },
+          when: { fault: 'fault.link.loss', active: false },
           body: {
             zh: '收到 NA 后，PC-A 将 2001:db8:1::20 → 00:bb:00:00:00:02 写入邻居缓存，后续报文直接封装以太网帧，作用相当于 IPv4 的 [[term:arp.cache|ARP 缓存]]。',
             en: 'After receiving NA, PC-A installs 2001:db8:1::20 → 00:bb:00:00:00:02 in its neighbor cache; later packets are framed directly, serving the role of the IPv4 [[term:arp.cache|ARP cache]].',
           },
           focus: [{ type: 'row', table: 'ipv6.neighbor', id: 'ipv6.neighbor:PC-A:2001:db8:1::20' }, { type: 'node', id: 'PC-A' }],
           drawer: 'tables',
+        },
+        {
+          id: 'nd.loss', title: L('链路丢包：NS 或 NA 丢失', 'Link loss: NS or NA dropped'),
+          bind: { eventKind: 'net.drop', occurrence: 1 },
+          when: { fault: 'fault.link.loss', active: true },
+          body: {
+            zh: '链路 L-AB 注入 30% 丢包后，NS 或 NA 可能在链路上被丢弃（net.drop 原因 loss）：若 NS 丢失，目标主机不知道要解析的请求也不回 NA；若 NA 丢失，PC-A 不会把 2001:db8:1::20 的映射写入邻居缓存，后续仍无法直接封装。',
+            en: 'With 30% loss on L-AB, the NS or NA may be dropped (net.drop reason loss): if the NS is lost the target sees no request and sends no NA; if the NA is lost PC-A does not install the 2001:db8:1::20 mapping in its neighbor cache and still cannot frame packets directly.',
+          },
+          focus: [{ type: 'link', id: 'L-AB' }, { type: 'node', id: 'PC-A' }, { type: 'node', id: 'PC-B' }],
+          drawer: 'inspector',
         },
       ],
       rfcRefs: ['RFC 8200 §3', 'RFC 4861 §4.3', 'RFC 4861 §4.4', 'RFC 4443 §2.1'],
